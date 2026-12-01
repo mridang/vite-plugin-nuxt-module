@@ -1,7 +1,7 @@
 import path from 'node:path';
 
 import { BuildOutcome } from './build-outcome.js';
-import { PLUGIN_PREFIX } from './defaults.js';
+import { OUT_DIR, PLUGIN_PREFIX } from './defaults.js';
 import { ImplicitDependencies } from './implicit-dependencies.js';
 import { LoggedWarnings } from './logged-warnings.js';
 import { ModuleOutputs } from './module-outputs.js';
@@ -82,7 +82,12 @@ class NuxtModuleBuild {
         this.#resolved = o;
         if (o.prepare) {
           const moduleEntry = new Map(Object.entries(o.entry)).get('module');
-          await new ModulePreparation(root, moduleEntry ?? '').run();
+          const outDir = path.resolve(root, user.build?.outDir ?? OUT_DIR);
+          await new ModulePreparation(
+            root,
+            moduleEntry ?? '',
+            path.join(outDir, `module${o.extension}`),
+          ).run();
         }
         await new TsconfigChain(root, o.tsconfig).optional(o.dts || o.prepare);
         return new ViteConfig(o, user).build(logged.logger, this.#outcome);
