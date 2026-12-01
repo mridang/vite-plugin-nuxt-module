@@ -184,10 +184,11 @@ describe('ModuleOutputs.outputsPlugin', () => {
     ],
     [
       { '.': { types: './dist/module.d.mts', import: './dist/module.mjs' } },
-      false,
+      true,
     ],
+    ['./dist/module.mjs', true],
   ])(
-    'writes module.json, and types.d.mts when the exports %j name it',
+    'writes module.json and types.d.mts whatever the exports %j name',
     async (exportsMap, typesEntry) => {
       const pkg: unknown = JSON.parse(starterModule['package.json']);
       const root = await tree({

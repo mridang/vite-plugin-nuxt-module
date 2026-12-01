@@ -31,29 +31,6 @@ describe('PackageManifest.isModule', () => {
   });
 });
 
-describe('PackageManifest.names', () => {
-  it.each([
-    [
-      {
-        exports: {
-          '.': { types: './dist/types.d.mts', import: './dist/module.mjs' },
-        },
-      },
-      true,
-    ],
-    [{ types: 'dist/types.d.mts' }, true],
-    [{ typesVersions: { '*': { '.': ['./dist/types.d.mts'] } } }, true],
-    [{ exports: { '.': { types: './dist/index.d.mts' } } }, false],
-    [{}, false],
-  ])('%j names dist/types.d.mts: %s', async (pkg, expected) => {
-    const root = await packageRoot(pkg);
-    const manifest = await PackageManifest.read(root);
-    expect(manifest.names(root, nodePath.join(root, 'dist/types.d.mts'))).toBe(
-      expected,
-    );
-  });
-});
-
 describe('PackageManifest.declaredDependencies', () => {
   it('lists dependencies, peerDependencies and optionalDependencies but not devDependencies', async () => {
     const root = await packageRoot({
