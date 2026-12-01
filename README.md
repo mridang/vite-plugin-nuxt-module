@@ -35,14 +35,14 @@ export default defineConfig({
 
 `vite build` then writes, into `dist/`:
 
-| File                         | What it is                                                                                                                         |
-| ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `module.mjs`, `module.d.mts` | The module (`src/module.ts`), bundled, with its declarations bundled too.                                                          |
-| `<name>.mjs`, `<name>.d.mts` | One per extra `entry`, bundled the same way. Code the entries share goes to `shared/`.                                             |
-| `<name>.cjs`, `<name>.d.cts` | With `commonjs`, a CommonJS copy of each bundled entry and its declaration.                                                        |
-| `runtime/**`                 | The runtime directory (`src/runtime`), **file by file**: the consuming Nuxt app compiles it, so it is never bundled.               |
-| `module.json`                | What the module's `getMeta()` returns, plus the package name and version, and what built it.                                       |
-| `types.d.mts`                | The type entry (`ModuleOptions`, the hook and runtime config shims), always, as module-builder writes it (`types.d.ts` for `.js`). |
+| File                         | What it is                                                                                                                                                        |
+| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `module.mjs`, `module.d.mts` | The module (`src/module.ts`), bundled, with its declarations bundled too.                                                                                         |
+| `<name>.mjs`, `<name>.d.mts` | One per extra `entry`, bundled the same way. Code they share goes to `shared/<package>.[hash].mjs`, a lazily imported module to `chunks/`, as unbuild names them. |
+| `<name>.cjs`, `<name>.d.cts` | With `commonjs`, a CommonJS copy of each bundled entry and its declaration.                                                                                       |
+| `runtime/**`                 | The runtime directory (`src/runtime`), **file by file**: the consuming Nuxt app compiles it, so it is never bundled.                                              |
+| `module.json`                | What the module's `getMeta()` returns, plus the package name and version, and what built it.                                                                      |
+| `types.d.mts`                | The type entry (`ModuleOptions`, the hook and runtime config shims), always, as module-builder writes it (`types.d.ts` for `.js`).                                |
 
 The options are described [below](#options).
 
@@ -85,6 +85,8 @@ They are optional peer dependencies of this package.
 - **Declares the runtime.** Every script and `.vue` file gets a `.d.ts`, emitted in process with
   the module's tsconfig. A declaration TypeScript cannot emit fails the build, and so does an import
   it cannot resolve (it would turn into `any`). `#app` becomes `nuxt/app`, which any resolver finds.
+  A type Nuxt's generated types make global (h3's `EventHandler` for Nitro's auto-imports) is
+  written as its package's (`import("h3").EventHandler`), as a consumer reads it.
 - **Keeps the module and the runtime wired.** A bundled entry importing a runtime file keeps it a
   relative import of the file built per file, in the JS and in the declarations; a runtime file
   importing a bundled entry (`../../shared`) points at that entry's output.

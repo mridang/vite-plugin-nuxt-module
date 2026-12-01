@@ -4,6 +4,7 @@ import { setTimeout } from 'node:timers/promises';
 import { createLogger } from 'vite';
 import { describe, expect, it } from '@jest/globals';
 
+import { ChunkNames } from '../src/chunk-names.js';
 import { ModuleOutputs } from '../src/module-outputs.js';
 import { isRecord } from '../src/is-record.js';
 import { PackageManifest } from '../src/package-json.js';
@@ -46,14 +47,6 @@ function errorLogger(errors: string[]): Logger {
   };
 }
 
-describe('ModuleOutputs.sharedChunkFileNames', () => {
-  it('writes shared chunks under shared/, like nuxt-module-build', () => {
-    expect(ModuleOutputs.sharedChunkFileNames('.mjs')).toBe(
-      'shared/[name].[hash].mjs',
-    );
-  });
-});
-
 describe('ModuleOutputs.writeCompatibleDeclarations', () => {
   it("copies each entry's .d.mts to a .d.ts", async () => {
     const root = await withTools({ name: 'mod' }, {});
@@ -89,6 +82,7 @@ describe('ModuleOutputs.outputsPlugin', () => {
       sourcemap: false,
       allowWarnings: [],
       typeCheck: 'strict',
+      chunks: ChunkNames.forPackage('mod'),
     })).outputsPlugin();
     call(plugin.configResolved, {
       root,

@@ -3,6 +3,7 @@ import { searchForWorkspaceRoot } from 'vite';
 
 import { NUXT_TYPE_CHECK } from './defaults.js';
 import { DeclarationEmit } from './declaration-emit.js';
+import { GlobalAliases } from './declarations/global-aliases.js';
 import { TypeCheckReport } from './declarations/type-check-report.js';
 import { AppTypes } from './declarations/app-types.js';
 import { VueTools } from './declarations/vue.js';
@@ -109,7 +110,10 @@ export class RuntimeDeclarations {
         `nuxtModule: cannot emit declarations for the runtime:\n${ts.formatDiagnostics(failures, host)}`,
       );
     }
-    const files = new RuntimeDeclarationFiles(o);
+    const files = new RuntimeDeclarationFiles(
+      o,
+      new GlobalAliases(ts, program),
+    );
     const shipped = await inputs.reduce<
       Promise<readonly (readonly [string, string])[]>
     >(

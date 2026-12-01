@@ -5,6 +5,7 @@ import { RUNTIME_OUT_DIR } from './defaults.js';
 import { DeclarationEmit } from './declaration-emit.js';
 import { exists } from './exists.js';
 import { SpecifierRewriter } from './specifier-rewriter.js';
+import type { GlobalAliases } from './declarations/global-aliases.js';
 import type { RuntimeDeclarationsOptions } from './runtime-declarations.js';
 
 const VUE_DECLARATION_SUFFIX_PATTERN = /\.vue\.d\.ts$/u;
@@ -17,12 +18,14 @@ const JS_OUTPUT_PATTERN = /\.([mc])?js$/u;
 export class RuntimeDeclarationFiles {
   /**
    * @param options - Where the runtime and its output are.
+   * @param aliases - Writes a package's type that the program made global as the package's.
    */
   public constructor(
     private readonly options: Pick<
       RuntimeDeclarationsOptions,
       'runtimeDir' | 'outDir' | 'scope'
     >,
+    private readonly aliases: GlobalAliases,
   ) {}
 
   /**
@@ -47,9 +50,10 @@ export class RuntimeDeclarationFiles {
       return [];
     }
     const relativePath = path.relative(o.runtimeDir, declarationFile);
+    const emitted = written.get(declarationFile);
     const text = handWritten
       ? await readFile(declarationFile, 'utf8')
-      : written.get(declarationFile);
+      : emitted && this.aliases.rewrite(emitted);
     if (text === undefined) {
       throw new Error(`nuxtModule: no declaration was emitted for ${input}`);
     }

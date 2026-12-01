@@ -11,6 +11,7 @@ import {
   SOURCE_ROOT,
   TYPE_CHECK_MODES,
 } from './defaults.js';
+import { ChunkNames } from './chunk-names.js';
 import { EntryMap } from './entries.js';
 import { exists } from './exists.js';
 import { ModuleExternals } from './externals.js';
@@ -49,6 +50,8 @@ export interface ResolvedOptions {
   readonly eager: boolean;
   readonly moduleMeta?: Readonly<Record<string, unknown>>;
   readonly commonjs: boolean;
+  /** How the chunks the bundles split off the entries are named. */
+  readonly chunks: ChunkNames;
   readonly prepare: boolean;
   readonly sourcemap: boolean;
   readonly allowWarnings: readonly string[];
@@ -80,7 +83,8 @@ export class OptionsResolver {
   public async resolve(): Promise<ResolvedOptions> {
     const { options, root, userConfig } = this;
     const userBuild = userConfig.build;
-    const extension = await this.extension();
+    const manifest = await PackageManifest.read(root);
+    const extension = await this.extension(manifest);
     const moduleFile = options.module ?? NUXT_MODULE_ENTRY;
     if (!(await exists(path.resolve(root, moduleFile)))) {
       throw new Error(
@@ -130,6 +134,7 @@ export class OptionsResolver {
       eager: dts?.eager === true,
       moduleMeta: options.moduleMeta,
       commonjs: options.commonjs ?? NUXT_COMMONJS,
+      chunks: ChunkNames.forPackage(manifest.name),
       prepare: options.prepare === true,
       sourcemap:
         options.sourcemap ?? Boolean(userBuild?.sourcemap ?? NUXT_SOURCEMAP),
@@ -145,17 +150,17 @@ export class OptionsResolver {
    * The bundled entries' extension. Node loads `.js` as ESM only in a module package; elsewhere
    * `module.json`'s import of the module would fail.
    *
+   * @param manifest - The package's manifest.
    * @returns The extension.
    * @throws {Error} When it is not one this package writes, or `.js` outside a module package.
    */
-  private async extension(): Promise<string> {
+  private async extension(manifest: PackageManifest): Promise<string> {
     const extension = this.options.extension ?? NUXT_EXTENSION;
     if (!NUXT_EXTENSIONS.includes(extension)) {
       throw new Error(
         `nuxtModule: extension ${extension} is not one of ${NUXT_EXTENSIONS.join(', ')}`,
       );
     }
-    const manifest = await PackageManifest.read(this.root);
     if (extension === '.js' && !manifest.isModule) {
       throw new Error(
         'nuxtModule: extension .js writes ESM, which Node loads as CommonJS outside a "type": "module" package; use .mjs',

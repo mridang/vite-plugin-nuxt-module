@@ -33,16 +33,6 @@ export class ModuleOutputs {
   public constructor(private readonly options: () => ResolvedOptions) {}
 
   /**
-   * Where shared chunks of the bundled module go, per extension (what `nuxt-module-build` writes).
-   *
-   * @param extension - The bundled entries' extension.
-   * @returns The chunk file name pattern.
-   */
-  public static sharedChunkFileNames(extension: string): string {
-    return `shared/[name].[hash]${extension}`;
-  }
-
-  /**
    * `<name>.d.ts` copies of each bundled entry's `<name>.d.mts`, for consumers on `node10`
    * resolution.
    *
@@ -153,8 +143,7 @@ export class ModuleOutputs {
           compilerOptions: await new HoistedTypes(o.root).compilerOptions(
             tsconfig,
           ),
-          chunkFileNames: (extension) =>
-            ModuleOutputs.sharedChunkFileNames(extension),
+          chunkFileNames: (extension) => o.chunks.fileNames(extension),
           plugins: o.runtimeDir
             ? [RuntimeExternals.declarationPlugin(o.runtimeDir)]
             : [],
