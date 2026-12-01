@@ -1,0 +1,63 @@
+name: Conformance (Nuxt modules)
+
+on: pull_request
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: ./
+
+jobs:
+  module-conformance:
+    name: ${{ matrix.module }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    strategy:
+      fail-fast: false
+      matrix:
+        module:
+          - color-mode
+          - i18n
+          - image
+          - icon
+          - supabase
+          - fonts
+          - mdc
+          - content
+          - nuxt-security
+          - element-plus
+          - turnstile
+          - html-validator
+          - ionic
+
+    steps:
+      - name: Runner Common Setup
+        uses: mridang/action-runner-common@v1
+
+      - name: Checkout code
+        uses: actions/checkout@v5
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          cache: 'npm'
+          node-version: '24'
+
+      - name: Install Dependencies
+        run: npm ci
+
+      - name: Run conformance
+        run: npm run test:conformance
+        env:
+          CONFORMANCE_MODULES: ${{ matrix.module }}
+
+      - name: Upload reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: conformance-${{ matrix.module }}
+          path: .out/conformance/
+          include-hidden-files: true

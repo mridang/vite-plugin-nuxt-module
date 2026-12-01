@@ -1,0 +1,132 @@
+{
+  "color-mode": {
+    "strict": false,
+    "built": false,
+    "files": false,
+    "moduleJson": false,
+    "runtime": false,
+    "exports": false,
+    "types": false,
+    "smoke": false
+  },
+  "i18n": {
+    "strict": false,
+    "built": true,
+    "files": false,
+    "moduleJson": true,
+    "runtime": false,
+    "exports": false,
+    "types": false,
+    "smoke": true
+  },
+  "image": {
+    "strict": false,
+    "built": true,
+    "files": false,
+    "moduleJson": true,
+    "runtime": false,
+    "exports": true,
+    "types": false,
+    "smoke": true
+  },
+  "icon": {
+    "strict": false,
+    "built": true,
+    "files": false,
+    "moduleJson": true,
+    "runtime": false,
+    "exports": false,
+    "types": false,
+    "smoke": true
+  },
+  "supabase": {
+    "strict": true,
+    "built": true,
+    "files": false,
+    "moduleJson": true,
+    "runtime": true,
+    "exports": true,
+    "types": false,
+    "smoke": true
+  },
+  "fonts": {
+    "strict": true,
+    "built": true,
+    "files": false,
+    "moduleJson": true,
+    "runtime": true,
+    "exports": true,
+    "types": false,
+    "smoke": true
+  },
+  "mdc": {
+    "strict": false,
+    "built": true,
+    "files": false,
+    "moduleJson": true,
+    "runtime": false,
+    "exports": false,
+    "types": false,
+    "smoke": true
+  },
+  "content": {
+    "strict": false,
+    "built": true,
+    "files": false,
+    "moduleJson": true,
+    "runtime": false,
+    "exports": false,
+    "types": false,
+    "smoke": false
+  },
+  "nuxt-security": {
+    "strict": false,
+    "built": true,
+    "files": false,
+    "moduleJson": true,
+    "runtime": false,
+    "exports": true,
+    "types": false,
+    "smoke": true
+  },
+  "element-plus": {
+    "strict": false,
+    "built": true,
+    "files": false,
+    "moduleJson": true,
+    "runtime": true,
+    "exports": false,
+    "types": true,
+    "smoke": true
+  },
+  "turnstile": {
+    "strict": true,
+    "built": true,
+    "files": false,
+    "moduleJson": true,
+    "runtime": false,
+    "exports": false,
+    "types": false,
+    "smoke": true
+  },
+  "html-validator": {
+    "strict": false,
+    "built": true,
+    "files": false,
+    "moduleJson": true,
+    "runtime": false,
+    "exports": false,
+    "types": false,
+    "smoke": true
+  },
+  "ionic": {
+    "strict": true,
+    "built": true,
+    "files": true,
+    "moduleJson": true,
+    "runtime": false,
+    "exports": true,
+    "types": true,
+    "smoke": true
+  }
+}

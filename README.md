@@ -210,6 +210,24 @@ Steps 6 and 7 run in `closeBundle`, in plugin order, and only when the build suc
 | `src/outputs.ts`                                                        | The steps after the bundle                                                       |
 | `src/resolve.ts`                                                        | Loading tools (TypeScript, Sass, `vue-tsc`) from the module being built          |
 
+## Conformance
+
+`npm run test:conformance` builds thirteen published Nuxt modules (color-mode, i18n, image, icon,
+supabase, fonts, mdc, content, nuxt-security, element-plus, turnstile, html-validator, ionic), each
+cloned at a pinned release tag, once with its own `@nuxt/module-builder` and once with this plugin,
+and compares the two. Per module it records whether the plugin builds it with `typeCheck: "strict"`,
+whether both builds write the same files, the same `module.json` (apart from `builder`), the same
+runtime files (apart from formatting), the same exports and declared types for every bundled entry
+and the types entry, and whether a Nuxt app with the plugin's build installed builds and answers its
+routes as it does with module-builder's. The modules, their options and their apps are in
+`test/conformance/`; `CONFORMANCE_MODULES=i18n,icon` runs a subset, and each report and log is
+written to `.out/conformance/`.
+
+`test/conformance/expectations.json` records which checks each module passes. A run fails only when
+a recorded check no longer passes, so the suite guards against regressions while the plugin moves
+towards full parity; a change that makes a check pass raises its expectation. CI runs every module
+on each pull request.
+
 ## Contributing
 
 If you have suggestions for how this plugin could be improved, or
