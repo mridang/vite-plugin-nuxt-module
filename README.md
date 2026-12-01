@@ -35,13 +35,13 @@ export default defineConfig({
 
 `vite build` then writes, into `dist/`:
 
-| File                         | What it is                                                                                                           |
-| ---------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| `module.mjs`, `module.d.mts` | The module (`src/module.ts`), bundled, with its declarations bundled too.                                            |
-| `<name>.mjs`, `<name>.d.mts` | One per extra `entry`, bundled the same way. Code the entries share goes to `shared/`.                               |
-| `runtime/**`                 | The runtime directory (`src/runtime`), **file by file**: the consuming Nuxt app compiles it, so it is never bundled. |
-| `module.json`                | What the module's `getMeta()` returns, plus the package name and version, and what built it.                         |
-| `types.d.mts`                | The module starter's type entry (`ModuleOptions`, the hook and runtime config shims), when `package.json` names it.  |
+| File                         | What it is                                                                                                                         |
+| ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `module.mjs`, `module.d.mts` | The module (`src/module.ts`), bundled, with its declarations bundled too.                                                          |
+| `<name>.mjs`, `<name>.d.mts` | One per extra `entry`, bundled the same way. Code the entries share goes to `shared/`.                                             |
+| `runtime/**`                 | The runtime directory (`src/runtime`), **file by file**: the consuming Nuxt app compiles it, so it is never bundled.               |
+| `module.json`                | What the module's `getMeta()` returns, plus the package name and version, and what built it.                                       |
+| `types.d.mts`                | The type entry (`ModuleOptions`, the hook and runtime config shims), always, as module-builder writes it (`types.d.ts` for `.js`). |
 
 The options are described [below](#options).
 
@@ -91,6 +91,8 @@ They are optional peer dependencies of this package.
   and the written declarations are checked again as a consumer reads them. See
   [Type checking](#type-checking) for how to relax it.
 - **Writes `module.json` and `types.d.mts`.** The module is imported once built to read `getMeta()`.
+  The types entry is written last, whatever the manifest names, and replaces a source of the module
+  that would otherwise be written at its path (`src/types.ts`).
 
 ### The module's tsconfig
 

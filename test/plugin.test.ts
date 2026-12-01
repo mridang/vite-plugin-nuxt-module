@@ -274,6 +274,7 @@ describe('nuxtModule builds', () => {
         'module.json',
         'module.mjs',
         'runtime',
+        'types.d.mts',
       ],
       ['useOther.d.ts', 'useOther.js', 'useThing.d.ts', 'useThing.js'],
       expect.objectContaining({
@@ -307,6 +308,7 @@ describe('nuxtModule builds', () => {
       'module.js',
       'module.json',
       'runtime',
+      'types.d.ts',
     ]);
   }, 60_000);
 

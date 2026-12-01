@@ -12,7 +12,7 @@
   "i18n": {
     "strict": true,
     "built": true,
-    "files": false,
+    "files": true,
     "moduleJson": true,
     "runtime": false,
     "exports": true,
@@ -22,7 +22,7 @@
   "image": {
     "strict": true,
     "built": true,
-    "files": false,
+    "files": true,
     "moduleJson": true,
     "runtime": false,
     "exports": true,
@@ -42,11 +42,11 @@
   "supabase": {
     "strict": true,
     "built": true,
-    "files": false,
+    "files": true,
     "moduleJson": true,
     "runtime": true,
     "exports": true,
-    "types": false,
+    "types": true,
     "smoke": true
   },
   "fonts": {
@@ -112,11 +112,11 @@
   "html-validator": {
     "strict": false,
     "built": true,
-    "files": false,
+    "files": true,
     "moduleJson": true,
     "runtime": false,
     "exports": true,
-    "types": false,
+    "types": true,
     "smoke": true
   },
   "ionic": {

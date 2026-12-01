@@ -1,6 +1,9 @@
+import { readFile } from 'node:fs/promises';
+import nodePath from 'node:path';
 import { describe, expect, it } from '@jest/globals';
 
 import { TypesEntry } from '../src/types-entry.js';
+import { fixture } from './utils/fixture.js';
 
 describe('TypesEntry.declaration', () => {
   it('derives ModuleOptions from the module when it exports none', async () => {
@@ -47,5 +50,37 @@ describe('TypesEntry.declaration', () => {
         './module.mjs',
       ),
     ).toContain("export * from './shared/types.mjs'");
+  });
+});
+
+describe('TypesEntry.write', () => {
+  const MODULE_DECLARATION =
+    'export interface ModuleOptions { a: number }\ndeclare const _default: unknown;\nexport default _default;\n';
+
+  it('writes the types entry next to the module', async () => {
+    const root = await fixture({ 'dist/module.d.mts': MODULE_DECLARATION });
+    await TypesEntry.write(nodePath.join(root, 'dist'), '.mjs');
+    expect(
+      await readFile(nodePath.join(root, 'dist/types.d.mts'), 'utf8'),
+    ).toContain("export { type ModuleOptions } from './module.mjs'");
+  });
+
+  it('replaces a source of the module written at its path', async () => {
+    const root = await fixture({
+      'dist/module.d.mts': MODULE_DECLARATION,
+      'dist/types.d.mts': 'export interface FromSources {}\n',
+    });
+    await TypesEntry.write(nodePath.join(root, 'dist'), '.mjs');
+    expect(
+      await readFile(nodePath.join(root, 'dist/types.d.mts'), 'utf8'),
+    ).not.toContain('FromSources');
+  });
+
+  it('pairs with a .js build as types.d.ts', async () => {
+    const root = await fixture({ 'dist/module.d.ts': MODULE_DECLARATION });
+    await TypesEntry.write(nodePath.join(root, 'dist'), '.js');
+    expect(
+      await readFile(nodePath.join(root, 'dist/types.d.ts'), 'utf8'),
+    ).toContain("from './module.js'");
   });
 });

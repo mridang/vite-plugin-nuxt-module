@@ -168,7 +168,7 @@ export class ModuleOutputs {
       }
       await new ModuleJson({ ...o, outDir }).write();
       if (o.dts) {
-        await TypesEntry.write(o.root, outDir, o.extension);
+        await TypesEntry.write(outDir, o.extension);
       }
     }).plugin();
   }

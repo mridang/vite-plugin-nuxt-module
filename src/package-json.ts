@@ -3,16 +3,6 @@ import path from 'node:path';
 
 import { isRecord } from './is-record.js';
 
-/** The manifest fields that name a file consumers load: entry points and type entry points. */
-const PUBLISHED_FIELDS = [
-  'exports',
-  'main',
-  'module',
-  'types',
-  'typings',
-  'typesVersions',
-] as const;
-
 /** A dependency list: package names mapped to version ranges. */
 type DependencyMap = Readonly<Record<string, string>>;
 
@@ -114,21 +104,6 @@ export class PackageManifest {
   }
 
   /**
-   * Whether the manifest names `file` as something consumers load: an `exports` target, `main`,
-   * `module`, `types`, `typings` or a `typesVersions` target. A file it names nowhere is
-   * unreachable once published.
-   *
-   * @param root - The package's directory, which the manifest's paths are relative to.
-   * @param file - The absolute file.
-   * @returns Whether a consumer can reach it.
-   */
-  public names(root: string, file: string): boolean {
-    return PUBLISHED_FIELDS.flatMap((field) =>
-      PackageManifest.strings(this.fields[field]),
-    ).some((target) => path.resolve(root, target) === path.resolve(file));
-  }
-
-  /**
    * The value of a field that must be a string.
    *
    * @param value - The field's value.
@@ -154,26 +129,5 @@ export class PackageManifest {
     return entries.length === Object.keys(value).length
       ? Object.fromEntries(entries)
       : undefined;
-  }
-
-  /**
-   * Every string a JSON value holds, nested ones included.
-   *
-   * @param value - The JSON value.
-   * @returns Its strings.
-   */
-  private static strings(value: unknown): readonly string[] {
-    if (typeof value === 'string') {
-      return [value];
-    }
-    if (Array.isArray(value)) {
-      return value.flatMap((item) => PackageManifest.strings(item));
-    }
-    if (isRecord(value)) {
-      return Object.values(value).flatMap((item) =>
-        PackageManifest.strings(item),
-      );
-    }
-    return [];
   }
 }

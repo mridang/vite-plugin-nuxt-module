@@ -2,9 +2,6 @@ import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { parse } from 'vite';
 
-import { exists } from './exists.js';
-import { PackageManifest } from './package-json.js';
-
 /** An identifier or string literal naming an export. */
 interface ExportName {
   readonly name?: string;
@@ -120,25 +117,20 @@ ${stars.join('')}
   }
 
   /**
-   * Writes `types.d.mts` (`types.d.ts` for a `.js` build) next to the module, when the manifest of
-   * the package at `root` names it and the module does not ship its own.
+   * Writes `types.d.mts` (`types.d.ts` for a `.js` build) next to the module, as
+   * `@nuxt/module-builder` always does, whatever the manifest names. It is written last and
+   * replaces anything at that path: a source of the module that happens to be written there
+   * (`src/types.ts`, built next to the entries) would lose the hook and runtime config
+   * augmentations consumers get from it.
    *
-   * @param root - The package's directory.
    * @param outDir - The output directory.
    * @param extension - The bundled entries' extension.
-   * @returns Nothing once written, or when nothing is written.
+   * @returns Nothing once written.
+   * @throws {Error} When the module's declaration was not written.
    */
-  public static async write(
-    root: string,
-    outDir: string,
-    extension: string,
-  ): Promise<void> {
+  public static async write(outDir: string, extension: string): Promise<void> {
     const mjs = extension === '.mjs';
     const file = path.join(outDir, mjs ? 'types.d.mts' : 'types.d.ts');
-    const manifest = await PackageManifest.read(root);
-    if ((await exists(file)) || !manifest.names(root, file)) {
-      return;
-    }
     const declaration = await readFile(
       path.join(outDir, mjs ? 'module.d.mts' : 'module.d.ts'),
       'utf8',
