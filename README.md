@@ -131,22 +131,44 @@ Vite's own settings apply where they are set: `build.outDir` (default `dist`), `
 
 With `typeCheck: "strict"`, the default, three checks fail the build:
 
-- the module's sources, checked with its tsconfig the way `tsc -p` checks them (the tests under
-  `sourceRoot` left out), before any declaration is written;
-- the written declarations (the bundled entries' and the runtime files they reach), checked as a
+- **what the module ships**: its bundled entries and its runtime files (scripts, declarations and
+  `.vue` files), and everything they import, checked with the module's tsconfig the way `tsc -p`
+  checks it, before any declaration is written. Files the tsconfig includes that nothing shipped
+  imports (tests, a playground, docs) are not checked;
+- **the written declarations** (the bundled entries' and the runtime files they reach), checked as a
   consumer reads them, without `skipLibCheck`, so a declaration that names a type it never declares
   fails here instead of turning into `any` in the consuming app;
-- a runtime import TypeScript cannot resolve (`#imports` before `nuxi prepare`), whose types the
+- **a runtime import TypeScript cannot resolve** (`#imports` before `nuxi prepare`), whose types the
   runtime's declarations would lose.
 
-`@nuxt/module-builder` runs none of these: it emits declarations and ships whatever comes out. That
-is why a module that builds with it can fail here. Some failures are real type errors in the
-module's sources. Others are types only the consuming app supplies: a `declare module "vue-router"`
-augmentation the app generates, a `#build/...` template, a `.vue` file imported from a `.ts` one, a
-schema type the module augments elsewhere. They resolve in the app and nowhere else, so the module
-build cannot check them.
+Some types exist only in the app that installs the module. The checks take them as the app
+supplies them, by these rules:
 
-For such a module, relax the check rather than turn declarations off:
+- **The ambient declarations the tsconfig includes count as the app's.** Both checks read every
+  `.d.ts` file the tsconfig includes: the module's own shims, and the types `nuxi prepare` writes
+  into `.nuxt` (`#app`, `#imports`, `@nuxt/schema`'s config and the augmentations Nuxt generates,
+  such as `vue-router`'s typed routes). A declaration that names such a type, like i18n's
+  `RouteMapI18n`, is checked the way the app reads it. Prepare the module first (`prepare: true`, or
+  `nuxi prepare` in `dev:prepare`) so they exist.
+- **`#build/*` templates are the app's.** Nuxt generates them per app, so no module build can
+  resolve them; an import of one is not an error.
+- **What Nuxt generates into `.nuxt` is the app's.** An error inside a file there is not the
+  module's, and neither is a property the module declares that conflicts only with the copy Nuxt
+  generated from the module's own config (the schema and runtime config types), or with
+  `@nuxt/schema`'s own `ConfigSchema` that a module augments to type its config (mdc's
+  `runtimeConfig`): Nuxt reconciles those per app.
+- **A self-import is the package's own sources.** An import of the package's own name
+  (`@nuxt/image`, `@nuxtjs/mdc/config`) maps to the source file the matching `exports` subpath is
+  built from, whether `exports` names its types or only its JavaScript (the declaration TypeScript
+  looks for next to `./dist/module.mjs` is `./dist/module.d.mts`). An import of an entry's own build output
+  through an alias (content's `~/dist/module.mjs`) is typed by that entry's source too, since the
+  check runs before the entry's declaration exists.
+- **`.vue` files are read through `vue-tsc`.** When the module ships `.vue` files, the source check
+  runs on `vue-tsc`'s program, so a `.ts` file's import of a component resolves.
+
+`@nuxt/module-builder` runs none of these: it emits declarations and ships whatever comes out. A
+module that builds with it can still fail here on a real type error in what it ships. For such a
+module, relax the check rather than turn declarations off:
 
 ```ts
 nuxtModule({ typeCheck: 'warn' });

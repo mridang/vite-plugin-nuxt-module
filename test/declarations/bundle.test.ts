@@ -30,6 +30,7 @@ const emit = async (
   new BundledDeclarations({
     root,
     entry: { index: path.join(root, 'src/index.ts') },
+    sources: [path.join(root, 'src/index.ts')],
     tsconfig: path.join(root, 'tsconfig.json'),
     external,
     exts: ['.mjs'],

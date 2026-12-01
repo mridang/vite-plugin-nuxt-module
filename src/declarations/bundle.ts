@@ -15,42 +15,11 @@ import { DeclarationFinisher } from './rendered.js';
 import { SelfReference } from './self-reference.js';
 import { TypeCheckReport } from './type-check-report.js';
 import { TypeChecker } from './type-checker.js';
-import type { TypeCheck } from '../defaults.js';
-import type { Matcher } from '../matchers.js';
-import type { TypeCheckWarn } from './type-check-report.js';
+import type { BundledTypesOptions } from './bundled-types-options.js';
 import type { CompilerOverrides } from './type-checker.js';
 import type { RolldownBuild, RolldownPlugin } from 'rolldown';
 
-/** Options of the bundled declaration step. */
-export interface BundledTypesOptions {
-  readonly root: string;
-  readonly entry: Readonly<Record<string, string>>;
-  readonly tsconfig: string;
-  readonly external: readonly Matcher[];
-  /** JS extensions the declarations sit next to: `.mjs` gives `.d.mts`, `.js` gives `.d.ts`. */
-  readonly exts: readonly string[];
-  readonly outDir: string;
-  /** Resolve every declaration eagerly (needed when a plugin generates modules the declaration step must see). */
-  readonly eager?: boolean;
-  /** Same allow-list as the JS build: a declaration warning fails the build unless its code is listed. */
-  readonly allowWarnings?: readonly string[];
-  /** Extra rolldown plugins that run before the declaration step. */
-  readonly plugins?: readonly RolldownPlugin[];
-  /** Hand `tsconfig` to rolldown too, instead of letting it discover the nearest one next to each file. */
-  readonly pinTsconfig?: boolean;
-  /** Pattern for shared declaration chunks, per extension (default `[name]-[hash]<ext>`). */
-  readonly chunkFileNames?: (extension: string) => string;
-  /** Write a `.d.mts.map` (`.d.ts.map`, ...) next to each declaration file (default on). */
-  readonly sourcemap?: boolean;
-  /** Compiler options over the tsconfig's own (and over {@link CONSUMER_COMPILER_OPTIONS}). */
-  readonly compilerOptions?: CompilerOverrides;
-  /** The source root, relative to `root` (default `src`). */
-  readonly sourceRoot?: string;
-  /** How the sources and the written declarations are type-checked (default `strict`). */
-  readonly typeCheck?: TypeCheck;
-  /** Where `typeCheck: "warn"` reports the type errors (default the console). */
-  readonly warn?: TypeCheckWarn;
-}
+export type { BundledTypesOptions } from './bundled-types-options.js';
 
 /**
  * One bundled declaration file per entry and extension, written with `rolldown-plugin-dts` (the
@@ -105,9 +74,19 @@ export class BundledDeclarations {
     );
     const typeCheck = o.typeCheck ?? NUXT_TYPE_CHECK;
     const report = new TypeCheckReport(typeCheck, o.warn);
-    const checker = new TypeChecker(o.root, o.tsconfig, compilerOptions);
+    const checker = new TypeChecker(o.root, o.tsconfig, compilerOptions, o.vue);
     const sourceErrors =
-      typeCheck === 'off' ? [] : await checker.sourceErrors(sourceRoot);
+      typeCheck === 'off'
+        ? []
+        : await checker.sourceErrors(
+            o.sources,
+            new Map(
+              Object.entries(o.entry).map(([name, file]) => [
+                path.join(o.outDir, `${name}${o.exts[0] ?? ''}`),
+                file,
+              ]),
+            ),
+          );
     if (sourceErrors.length > 0) {
       report.report(
         `declarations: ${sourceErrors.length} type error(s):\n${sourceErrors.join('\n')}`,

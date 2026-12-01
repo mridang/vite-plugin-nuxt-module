@@ -10,7 +10,7 @@
     "smoke": true
   },
   "i18n": {
-    "strict": false,
+    "strict": true,
     "built": true,
     "files": false,
     "moduleJson": true,
@@ -20,7 +20,7 @@
     "smoke": true
   },
   "image": {
-    "strict": false,
+    "strict": true,
     "built": true,
     "files": false,
     "moduleJson": true,
@@ -30,7 +30,7 @@
     "smoke": true
   },
   "icon": {
-    "strict": false,
+    "strict": true,
     "built": true,
     "files": false,
     "moduleJson": true,
@@ -60,7 +60,7 @@
     "smoke": true
   },
   "mdc": {
-    "strict": false,
+    "strict": true,
     "built": true,
     "files": false,
     "moduleJson": true,
@@ -70,7 +70,7 @@
     "smoke": true
   },
   "content": {
-    "strict": false,
+    "strict": true,
     "built": true,
     "files": false,
     "moduleJson": true,

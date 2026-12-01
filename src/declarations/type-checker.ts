@@ -1,15 +1,13 @@
 import path from 'node:path';
 
-import {
-  CONSUMER_COMPILER_OPTIONS,
-  SOURCE_ROOT,
-  TEST_FILE_GLOBS,
-} from '../defaults.js';
-import { matchesAnyGlob } from '../glob.js';
-import { posixPath } from '../posix-path.js';
+import { CONSUMER_COMPILER_OPTIONS } from '../defaults.js';
 import { PackageResolver } from '../resolve.js';
 import { Tsconfig } from '../tsconfig.js';
+import { AppTypes } from './app-types.js';
+import { ProgramFiles } from './program-files.js';
+import { SourceHost } from './source-host.js';
 import type { TS } from '../tsconfig.js';
+import type { VueTools } from './vue.js';
 import type {
   CompilerOptions,
   Diagnostic,
@@ -28,76 +26,78 @@ const PLACEMENT_OPTIONS: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * The type checks of a module: its sources, as `tsc -p` checks them, and its written declarations,
- * as a consumer reads them. Declaration emitters report only the errors that stop an emit; a wrong
- * type (`const x: number = "s"`) emits fine, so the build checks the program itself.
+ * The type checks of a module: what it ships, and its written declarations as a consumer reads
+ * them. Declaration emitters report only the errors that stop an emit; a wrong type
+ * (`const x: number = "s"`) emits fine, so the build checks the program itself.
+ *
+ * Both checks see the ambient declarations the tsconfig includes: the module's own shims and the
+ * types `nuxi prepare` generates into `.nuxt` (`#app`, `#imports`, the augmentations Nuxt writes
+ * for the app, such as `vue-router`'s typed routes). Those are what a consuming app supplies, so a
+ * declaration that names them is typed the way the app reads it. An import of a `#build/*`
+ * template, which Nuxt generates per app and no module build can resolve, is not an error.
  */
 export class TypeChecker {
   /**
    * @param root - The module's directory.
    * @param tsconfig - The tsconfig it is typed with.
    * @param overrides - The compiler options the declarations are emitted under, on top.
+   * @param vue - Vue's language tools, when the module ships `.vue` files: the check then reads
+   *   them, and a `.ts` file's import of one, as `vue-tsc` does.
    */
   public constructor(
     private readonly root: string,
     private readonly tsconfig: string,
     private readonly overrides: CompilerOverrides = {},
+    private readonly vue?: VueTools,
   ) {}
 
   /**
-   * Whether `file` is a test under `sourceRoot` (relative to `root`).
+   * The type errors of what the module ships. The program holds everything the tsconfig includes,
+   * so the sources are typed the way `tsc -p` types them (its ambient declarations, the files
+   * that augment a type), but only the errors in `sources` and the files they import count, with
+   * option and global diagnostics: what the tsconfig includes that nothing shipped imports (tests,
+   * a playground, docs) is never shipped, so its errors do not fail the build.
    *
-   * @param root - The module's directory.
-   * @param sourceRoot - The source root, relative to `root`.
-   * @param file - An absolute file.
-   * @returns Whether it is a test.
-   */
-  public static isSourceTest(
-    root: string,
-    sourceRoot: string,
-    file: string,
-  ): boolean {
-    const relativePath = posixPath(
-      path.relative(path.resolve(root, sourceRoot), file),
-    );
-    return (
-      !relativePath.startsWith('..') &&
-      matchesAnyGlob(relativePath, TEST_FILE_GLOBS)
-    );
-  }
-
-  /**
-   * The type errors of the sources, option and global diagnostics included, with the tests under
-   * the source root left out: they are never shipped.
-   *
-   * @param sourceRoot - The source root, relative to the module's directory.
+   * @param sources - The absolute files the module ships from (its entries and runtime files).
+   * @param outputs - Each entry's absolute output file, mapped to its source (see {@link SourceHost}).
    * @returns The errors, formatted relative to the module's directory.
    */
   public async sourceErrors(
-    sourceRoot: string = SOURCE_ROOT,
+    sources: readonly string[],
+    outputs: ReadonlyMap<string, string> = new Map(),
   ): Promise<readonly string[]> {
-    const ts = await new PackageResolver(this.root).typescript();
+    const ts = await this.compiler();
     const project = this.project(ts);
-    const program = ts.createProgram({
-      rootNames: project.fileNames.filter(
-        (file) => !TypeChecker.isSourceTest(this.root, sourceRoot, file),
-      ),
-      options: project.options,
-      host: ts.createCompilerHost(project.options),
+    const createProgram = this.vue
+      ? this.vue.createProgram(this.tsconfig)
+      : ts.createProgram;
+    const options: CompilerOptions = this.vue
+      ? { ...project.options, allowNonTsExtensions: true }
+      : project.options;
+    const host = new SourceHost(ts, options, outputs).create();
+    const program = createProgram({
+      rootNames: [...new Set([...project.fileNames, ...sources])],
+      options,
+      host,
     });
+    const shipped = ProgramFiles.reachable(
+      createProgram({ rootNames: sources, options, host }),
+    );
     return this.errors(ts, [
       ...project.errors,
-      ...ts.getPreEmitDiagnostics(program),
+      ...program.getOptionsDiagnostics(),
+      ...program.getGlobalDiagnostics(),
+      ...ProgramFiles.diagnostics(program, shipped, options),
     ]);
   }
 
   /**
    * The type errors of written declaration files, checked without `skipLibCheck`: a declaration
    * bundler can emit a reference to a name it never declares, which compiles to `any` under
-   * `skipLibCheck`. Only errors inside `outDir` count.
+   * `skipLibCheck`. Only errors in the declarations `files` reach inside `outDir` count.
    *
    * @param outDir - The output directory.
-   * @param files - The absolute declaration files.
+   * @param files - The absolute declaration files of the entries.
    * @returns The errors, formatted relative to the module's directory.
    */
   public async declarationErrors(
@@ -107,31 +107,39 @@ export class TypeChecker {
     if (files.length === 0) {
       return [];
     }
-    const ts = await new PackageResolver(this.root).typescript();
+    const ts = await this.compiler();
+    const project = this.project(ts);
     const options: CompilerOptions = {
       ...Object.fromEntries(
-        Object.entries(this.project(ts).options).filter(
+        Object.entries(project.options).filter(
           ([key]) => !PLACEMENT_OPTIONS.has(key),
         ),
       ),
       skipLibCheck: false,
     };
-    const program = ts.createProgram(files, options);
+    const program = ts.createProgram(
+      [...files, ...AppTypes.ambient(project)],
+      options,
+    );
+    const written = new Set(
+      [...ProgramFiles.reachable(ts.createProgram(files, options))].filter(
+        (file) => !path.relative(path.resolve(outDir), file).startsWith('..'),
+      ),
+    );
     return this.errors(
       ts,
-      program
-        .getSourceFiles()
-        .filter(
-          (file) =>
-            !path
-              .relative(path.resolve(outDir), file.fileName)
-              .startsWith('..'),
-        )
-        .flatMap((file) => [
-          ...program.getSyntacticDiagnostics(file),
-          ...program.getSemanticDiagnostics(file),
-        ]),
+      ProgramFiles.diagnostics(program, written, { declaration: false }),
     );
+  }
+
+  /**
+   * The compiler the checks run on: `vue-tsc`'s when the module ships `.vue` files, else the
+   * module's own.
+   *
+   * @returns The compiler.
+   */
+  private async compiler(): Promise<TS> {
+    return this.vue?.ts ?? new PackageResolver(this.root).typescript();
   }
 
   /**
@@ -153,7 +161,8 @@ export class TypeChecker {
   }
 
   /**
-   * The diagnostics that are errors, formatted relative to the module's directory.
+   * The diagnostics that are errors, an import of an app template aside, formatted relative to
+   * the module's directory.
    *
    * @param ts - The compiler.
    * @param diagnostics - The diagnostics.
@@ -171,7 +180,10 @@ export class TypeChecker {
     return diagnostics
       .values()
       .filter(
-        (diagnostic) => diagnostic.category === ts.DiagnosticCategory.Error,
+        (diagnostic) =>
+          diagnostic.category === ts.DiagnosticCategory.Error &&
+          !AppTypes.isTemplateImport(ts, diagnostic) &&
+          !AppTypes.isGenerated(diagnostic),
       )
       .map((diagnostic) => ts.formatDiagnostic(diagnostic, host).trimEnd())
       .toArray();
