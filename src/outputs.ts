@@ -156,6 +156,7 @@ export function nuxtRuntime(options: () => ResolvedOptions): Plugin {
       outDir: path.resolve(config.root, config.build.outDir),
       typeCheck: o.typeCheck,
       warn: typeCheckWarn(config),
+      sourceRoot: path.resolve(o.root, o.sourceRoot),
     });
   });
 }

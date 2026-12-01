@@ -119,6 +119,48 @@ describe('rewriteSpecifier', () => {
     ).toBe('../../other');
   });
 
+  it("points a built source's import of a runtime file at where both are written", async () => {
+    const root = await tree({
+      'src/utils/headers.ts': '',
+      'src/nuxt/runtime/shared/b.ts': '',
+    });
+    const scope = {
+      runtimeDir: nodePath.join(root, 'src/nuxt/runtime'),
+      entries: {
+        [nodePath.join(root, 'src/utils/headers.ts')]: 'utils/headers.mjs',
+      },
+    };
+    expect(
+      await rewriteSpecifier(
+        '../nuxt/runtime/shared/b',
+        nodePath.join(root, 'src/utils/headers.ts'),
+        scope,
+      ),
+    ).toBe('../runtime/shared/b.js');
+  });
+
+  it("points a built source's import of another at where both are written", async () => {
+    const root = await tree({
+      'src/utils/headers.ts': '',
+      'src/utils/merge.ts': '',
+      'src/nuxt/runtime/a.ts': '',
+    });
+    const scope = {
+      runtimeDir: nodePath.join(root, 'src/nuxt/runtime'),
+      entries: {
+        [nodePath.join(root, 'src/utils/headers.ts')]: 'utils/headers.mjs',
+        [nodePath.join(root, 'src/utils/merge.ts')]: 'utils/merge.mjs',
+      },
+    };
+    expect(
+      await rewriteSpecifier(
+        './merge',
+        nodePath.join(root, 'src/utils/headers.ts'),
+        scope,
+      ),
+    ).toBe('./merge.mjs');
+  });
+
   it('keeps a .vue import and its query', async () => {
     const root = await tree(layout);
     expect(

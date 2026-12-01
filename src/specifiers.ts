@@ -2,6 +2,8 @@ import { stat } from 'node:fs/promises';
 import path from 'node:path';
 import { parse } from 'vite';
 
+import { RUNTIME_OUT_DIR } from './defaults.js';
+
 const TS_JSX_EXTENSION_PATTERN = /\.(ts|tsx|jsx)$/u;
 const MTS_EXTENSION_PATTERN = /\.mts$/u;
 const CTS_EXTENSION_PATTERN = /\.cts$/u;
@@ -56,7 +58,10 @@ export function runtimeOutName(file: string): string {
  */
 export interface SpecifierScope {
   readonly runtimeDir: string;
-  /** Absolute entry source file → its output path relative to `outDir` (`utils/headers.mjs`). */
+  /**
+   * Absolute source file → its output path relative to `outDir` (`utils/headers.mjs`): the bundled entries, and the
+   * sources the runtime imports from outside its directory, built per file like the runtime.
+   */
   readonly entries: Readonly<Record<string, string>>;
 }
 
@@ -71,6 +76,23 @@ async function firstFile(
 ): Promise<string | undefined> {
   const found = await Promise.all(files.map(async (file) => isFile(file)));
   return files.find((_, index) => found[index]);
+}
+
+/**
+ * Where source `file` is written, relative to `outDir`: a runtime file under `runtime/` (`.ts` → `.js`), a bundled
+ * entry or a source the runtime imports from outside its directory where {@link SpecifierScope.entries} puts it;
+ * `undefined` for any other file.
+ */
+function builtPath(file: string, scope: SpecifierScope): string | undefined {
+  if (file.startsWith(scope.runtimeDir + path.sep)) {
+    return path.posix.join(
+      RUNTIME_OUT_DIR,
+      runtimeOutName(path.relative(scope.runtimeDir, file))
+        .split(path.sep)
+        .join('/'),
+    );
+  }
+  return scope.entries[file];
 }
 
 /** TypeScript extensions a `.js` specifier can stand for (TS NodeNext style: `./x.js` for `x.ts`). */
@@ -128,28 +150,20 @@ export async function rewriteSpecifier(
   const inside = (p: string) =>
     !scope || p.startsWith(scope.runtimeDir + path.sep);
   const located = (p: string): string => {
-    if (!scope || inside(p)) {
-      return specifierOf(
-        path
-          .relative(path.dirname(fromFile), runtimeOutName(p))
-          .split(path.sep)
-          .join('/'),
-      );
+    const from = scope && builtPath(fromFile, scope);
+    const to = scope && builtPath(p, scope);
+    // Both are built: the specifier is the path between where they are written.
+    if (from !== undefined && to !== undefined) {
+      return specifierOf(path.posix.relative(path.posix.dirname(from), to));
     }
-    const entry = scope.entries[p];
-    if (!entry) {
+    if (!inside(p)) {
       return spec;
     }
-    // `fromFile` lands at `outDir/runtime/<rel>`, the entry at `outDir/<entry>`.
-    const fromOut = path.posix.join(
-      '/out/runtime',
+    return specifierOf(
       path
-        .relative(scope.runtimeDir, path.dirname(fromFile))
+        .relative(path.dirname(fromFile), runtimeOutName(p))
         .split(path.sep)
         .join('/'),
-    );
-    return specifierOf(
-      path.posix.relative(fromOut, path.posix.join('/out', entry)),
     );
   };
   // `./x.js` written for `x.ts` (TS NodeNext style), or `./x.ts` itself.
@@ -191,6 +205,9 @@ const IMPORTING_NODES = new Set([
   'TSImportType',
 ]);
 
+/** The language the parser reads a module as. */
+export type ParserLang = 'js' | 'jsx' | 'ts' | 'tsx' | 'dts';
+
 /** One replacement of a source range. */
 export interface Edit {
   readonly start: number;
@@ -214,7 +231,7 @@ function quoted(original: string, specifier: string): string {
  */
 export async function specifierEdits(
   code: string,
-  lang: 'js' | 'dts',
+  lang: ParserLang,
   map: (specifier: string) => string | undefined | Promise<string | undefined>,
 ): Promise<Edit[]> {
   const { program } = await parse('module.ts', code, { lang });

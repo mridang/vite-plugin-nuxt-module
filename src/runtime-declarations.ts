@@ -1,4 +1,4 @@
-import { access, mkdir, writeFile } from 'node:fs/promises';
+import { access, mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import { searchForWorkspaceRoot } from 'vite';
@@ -29,6 +29,7 @@ const SCRIPT_EXTENSION_PATTERN = /\.([mc])?[jt]sx?$/u;
 const NUXT_APP_SPECIFIER_PATTERN = /^#app(\/|$)/u;
 const DECLARATION_FILE_PATTERN = /\.d\.[cm]?ts$/u;
 const VUE_DECLARATION_SUFFIX_PATTERN = /\.vue\.d\.ts$/u;
+const JS_OUTPUT_PATTERN = /\.([mc])?js$/u;
 
 const exists = async (file: string): Promise<boolean> =>
   access(file)
@@ -110,6 +111,17 @@ export function declarationCompilerOptions(
   };
 }
 
+/**
+ * Where the declaration of `input`, a source the runtime imports from outside its directory, is written (relative to
+ * `outDir`): next to its JS, `utils/headers.mjs` → `utils/headers.d.mts`.
+ */
+function outsideDeclarationOf(scope: SpecifierScope, input: string): string {
+  if (!Object.hasOwn(scope.entries, input)) {
+    throw new Error(`nuxtModule: ${input} is not written by the runtime build`);
+  }
+  return scope.entries[input].replace(JS_OUTPUT_PATTERN, '.d.$1ts');
+}
+
 /** TypeScript's "cannot find module" diagnostics: an import whose types a declaration would lose to `any`. */
 const UNRESOLVED_MODULE_CODES: ReadonlySet<number> = new Set([2307, 2792]);
 
@@ -187,24 +199,30 @@ export async function emitRuntimeDeclarations(
     }
     // eslint-disable-next-line functional/no-loop-statements -- the files are written one after another, in order
     for (const input of inputs) {
-      // A declaration written by hand next to its source (`plain.js` + `plain.d.ts`) is shipped as written.
-      if (await exists(declarationFileOf(input))) {
+      const runtime = input.startsWith(o.runtimeDir + path.sep);
+      const handWritten = await exists(declarationFileOf(input));
+      // A declaration written by hand next to a runtime source (`plain.js` + `plain.d.ts`) is shipped as written.
+      if (runtime && handWritten) {
         continue;
       }
       const relativePath = path.relative(
         o.runtimeDir,
         declarationFileOf(input),
       );
-      const text = written.get(declarationFileOf(input));
+      const text = handWritten
+        ? await readFile(declarationFileOf(input), 'utf8')
+        : written.get(declarationFileOf(input));
       if (text === undefined) {
         throw new Error(`nuxtModule: no declaration was emitted for ${input}`);
       }
-      const destination = path.join(out, relativePath);
+      const destination = runtime
+        ? path.join(out, relativePath)
+        : path.join(o.outDir, outsideDeclarationOf(o.scope, input));
       await mkdir(path.dirname(destination), { recursive: true });
       const code = await rewriteRuntimeTypeAliases(
         await rewriteDeclarationImports(
           text,
-          path.join(o.runtimeDir, relativePath),
+          runtime ? path.join(o.runtimeDir, relativePath) : input,
           o.scope,
         ),
       );

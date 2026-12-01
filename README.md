@@ -76,6 +76,11 @@ They are optional peer dependencies of this package.
   extensions, `.vue` files lose their TypeScript and their Sass, Sass files become `.css`
   (`_partials` are skipped), hand-written `.d.ts` files ship as written, and everything else is
   copied. Tests and stories (`*.test.*`, `*.spec.*`, `__tests__`, `*.stories.*`) are left out.
+- **Ships what the runtime imports from outside it.** A script the runtime imports from elsewhere in
+  `sourceRoot` (`../../utils/headers`), directly or through another, type-only imports included, is
+  transpiled the same way and written with its declaration at its path in `sourceRoot`
+  (`utils/headers.mjs`, `utils/headers.d.mts`), and the runtime's import points at it, as
+  `nuxt-module-build` does. A script outside `sourceRoot` fails the build.
 - **Declares the runtime.** Every script and `.vue` file gets a `.d.ts`, emitted in process with
   the module's tsconfig. A declaration TypeScript cannot emit fails the build, and so does an import
   it cannot resolve (it would turn into `any`). `#app` becomes `nuxt/app`, which any resolver finds.

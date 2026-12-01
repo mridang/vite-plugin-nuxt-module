@@ -21,6 +21,7 @@ import { pathExists } from './utils/fs.js';
 const RUNTIME_X_IMPORT_PATTERN = /from ["']\.\.\/runtime\/x\.js["']/u;
 const COUNT_STATEMENT_PATTERN = /^[ \t]*count;$/mu;
 const NUXI_PREPARE_PATTERN = /nuxi prepare/u;
+const OUTSIDE_SOURCE_ROOT_PATTERN = /outside the source root/u;
 const CANNOT_EMIT_DECLARATIONS_PATTERN =
   /cannot emit declarations for the runtime/u;
 
@@ -232,6 +233,86 @@ describe('runtime imports of bundled entries', () => {
       expect.stringContaining('import("./runtime/x.js").X'),
       expect.stringMatching(RUNTIME_X_IMPORT_PATTERN),
     ]);
+  }, 60_000);
+});
+
+describe('runtime imports of sources outside the runtime directory', () => {
+  const files = {
+    'package.json': JSON.stringify({
+      name: 'mod',
+      version: '1.0.0',
+      type: 'module',
+    }),
+    'tsconfig.lib.json': FIXTURE_TSCONFIG,
+    'src/module.ts':
+      'export default Object.assign((): void => {}, { getMeta: async () => ({ configKey: "mod" }) });\n',
+    'src/types/options.ts':
+      'export interface Options {\n  strict: boolean;\n}\n',
+    'src/utils/merge.ts':
+      'export const merge = <T extends object>(value: T): T => ({ ...value });\n',
+    'src/defaultConfig.ts':
+      'import { merge } from "./utils/merge";\nimport type { Options } from "./types/options";\nexport const defaultConfig = (): Options => merge({ strict: true });\n',
+    'src/runtime/server/limit.ts':
+      'import { defaultConfig } from "../../defaultConfig";\nimport type { Options } from "../../types/options";\nexport const limit = (): Options => defaultConfig();\n',
+  };
+  const built = async (extra: Record<string, string> = {}) => {
+    const root = await fixture({ ...files, ...extra });
+    await buildFixture(root);
+    return nodePath.join(root, 'dist');
+  };
+
+  it('writes each source the runtime imports, directly or not, at its path in the source root', async () => {
+    const out = await built();
+    expect([
+      await output(out, 'defaultConfig.mjs'),
+      await output(out, 'utils/merge.mjs'),
+    ]).toEqual([
+      expect.stringContaining('from "./utils/merge.mjs"'),
+      expect.stringContaining('export const merge'),
+    ]);
+  }, 60_000);
+
+  it('points the runtime at the sources it writes', async () => {
+    const out = await built();
+    expect(await output(out, 'runtime/server/limit.js')).toContain(
+      'from "../../defaultConfig.mjs"',
+    );
+  }, 60_000);
+
+  it('declares each source the runtime imports, type-only imports included', async () => {
+    const out = await built();
+    expect([
+      await output(out, 'defaultConfig.d.mts'),
+      await output(out, 'types/options.d.mts'),
+      await output(out, 'runtime/server/limit.d.ts'),
+    ]).toEqual([
+      expect.stringContaining('from "./types/options.mjs"'),
+      expect.stringContaining('strict: boolean'),
+      expect.stringContaining('from "../../types/options.mjs"'),
+    ]);
+  }, 60_000);
+
+  it("writes the sources a component's script imports", async () => {
+    const out = await built({
+      'src/utils/label.ts': 'export const label = "hello";\n',
+      'src/runtime/components/Banner.vue':
+        '<script setup lang="ts">\nimport { label } from "../../utils/label";\n</script>\n<template><p>{{ label }}</p></template>\n',
+    });
+    expect(await output(out, 'utils/label.mjs')).toContain(
+      'export const label',
+    );
+  }, 60_000);
+
+  it('fails when the runtime imports a script outside the source root', async () => {
+    const root = await fixture({
+      ...files,
+      'shared/y.ts': 'export const y = 1;\n',
+      'src/runtime/x.ts':
+        'import { y } from "../../shared/y";\nexport const x = y;\n',
+    });
+    await expect(buildFixture(root)).rejects.toThrow(
+      OUTSIDE_SOURCE_ROOT_PATTERN,
+    );
   }, 60_000);
 });
 
