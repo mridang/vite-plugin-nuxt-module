@@ -21,7 +21,10 @@ async function selfReferencing(
 describe('SelfReference.typesTarget', () => {
   it.each([
     ['./dist/index.d.ts', './dist/index.d.ts'],
-    ['./dist/index.js', undefined],
+    ['./dist/index.js', './dist/index.d.ts'],
+    ['./dist/module.mjs', './dist/module.d.mts'],
+    [{ require: './dist/module.cjs' }, './dist/module.d.cts'],
+    ['./README.md', undefined],
     [
       { import: { types: './dist/index.d.mts', default: './dist/index.mjs' } },
       './dist/index.d.mts',
@@ -32,6 +35,19 @@ describe('SelfReference.typesTarget', () => {
 });
 
 describe('SelfReference.options', () => {
+  it('maps a self-import of a subpath whose exports name no types to its source', async () => {
+    const root = await selfReferencing({ './config': './dist/config.mjs' });
+    const options = await new SelfReference(
+      root,
+      path.join(root, 'dist'),
+      path.join(root, 'src'),
+      path.join(root, 'tsconfig.json'),
+    ).options();
+    expect(options.compilerOptions?.paths['pkg/config']).toEqual([
+      path.join(root, 'src/config.tsx'),
+    ]);
+  });
+
   it('maps an exports subpath whose types live in the declaration output to its source', async () => {
     const root = await selfReferencing({
       './config': {

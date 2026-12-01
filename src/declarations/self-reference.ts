@@ -11,6 +11,7 @@ import { Tsconfig } from '../tsconfig.js';
 import { walk } from '../walk.js';
 
 const DECLARATION_FILE_PATTERN = /\.d\.[cm]?ts$/u;
+const JS_FILE_PATTERN = /\.([cm]?)js$/u;
 
 /** Source extensions a declaration file can be generated from. */
 const SOURCE_EXTENSIONS: readonly string[] = ['.ts', '.tsx', '.mts', '.cts'];
@@ -44,14 +45,18 @@ export class SelfReference {
   ) {}
 
   /**
-   * The `types` target of an exports-map entry: a `.d.ts` string, or the first `types` condition.
+   * The declaration file an exports-map entry gives consumers: a `.d.ts` string, the first `types`
+   * condition, else the declaration next to its JavaScript target (`./dist/module.mjs` →
+   * `./dist/module.d.mts`), which is where TypeScript looks when `exports` names no types.
    *
    * @param entry - The entry.
-   * @returns The target, when it names one.
+   * @returns The declaration file, when it names one.
    */
   public static typesTarget(entry: unknown): string | undefined {
     if (typeof entry === 'string') {
-      return DECLARATION_FILE_PATTERN.test(entry) ? entry : undefined;
+      return DECLARATION_FILE_PATTERN.test(entry)
+        ? entry
+        : SelfReference.declarationOf(entry);
     }
     if (!isRecord(entry)) {
       return undefined;
@@ -63,6 +68,17 @@ export class SelfReference {
       .values()
       .map((nested) => SelfReference.typesTarget(nested))
       .find(Boolean);
+  }
+
+  /**
+   * The declaration TypeScript looks for next to a JavaScript file.
+   *
+   * @param file - The JavaScript file.
+   * @returns Its declaration, or `undefined` for a file that is not JavaScript.
+   */
+  private static declarationOf(file: string): string | undefined {
+    const match = JS_FILE_PATTERN.exec(file);
+    return match ? `${file.slice(0, match.index)}.d.${match[1]}ts` : undefined;
   }
 
   /**

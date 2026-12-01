@@ -4,6 +4,7 @@ import { describe, expect, it } from '@jest/globals';
 
 import { FIXTURE_TSCONFIG, fixture } from '../utils/fixture.js';
 import { TypeChecker } from '../../src/declarations/type-checker.js';
+import { VueTools } from '../../src/declarations/vue.js';
 import { isRecord } from '../../src/is-record.js';
 import type { CompilerOverrides } from '../../src/declarations/type-checker.js';
 
@@ -21,14 +22,11 @@ const fixtureOptions =
 const sourceTypeErrors = async (
   root: string,
   tsconfig: string,
-  options: {
-    readonly overrides?: CompilerOverrides;
-    readonly sourceRoot?: string;
-  } = {},
+  options: { readonly overrides?: CompilerOverrides } = {},
 ): Promise<readonly string[]> =>
-  new TypeChecker(root, tsconfig, options.overrides).sourceErrors(
-    options.sourceRoot,
-  );
+  new TypeChecker(root, tsconfig, options.overrides).sourceErrors([
+    path.join(root, 'src/index.ts'),
+  ]);
 
 const declarationTypeErrors = async (
   root: string,
@@ -89,6 +87,91 @@ describe('TypeChecker.sourceErrors', () => {
     ).toEqual([]);
   });
 
+  it('leaves out what the tsconfig includes that nothing shipped imports', async () => {
+    const root = await fixture({
+      'package.json': '{}',
+      'tsconfig.json': JSON.stringify({
+        compilerOptions: fixtureOptions,
+        include: ['**/*'],
+      }),
+      'src/index.ts': 'export const x: number = 1;\n',
+      'test/a.ts': 'export const t: number = "s";\n',
+      'playground/app.ts': 'export const p: number = "s";\n',
+    });
+    expect(
+      await sourceTypeErrors(root, path.join(root, 'tsconfig.json')),
+    ).toEqual([]);
+  });
+
+  it('types the shipped sources with what the tsconfig includes, a global it declares among them', async () => {
+    const root = await fixture({
+      'package.json': '{}',
+      'tsconfig.json': JSON.stringify({
+        compilerOptions: fixtureOptions,
+        include: ['src', 'globals.ts'],
+      }),
+      'globals.ts': 'declare global {\n  var appName: string;\n}\nexport {};\n',
+      'src/index.ts': 'export const n: string = appName;\n',
+    });
+    expect(
+      await sourceTypeErrors(root, path.join(root, 'tsconfig.json')),
+    ).toEqual([]);
+  });
+
+  it('types the shipped sources with the ambient declarations the tsconfig includes', async () => {
+    const root = await fixture({
+      'package.json': '{}',
+      'tsconfig.json': JSON.stringify({
+        compilerOptions: fixtureOptions,
+        include: ['src', 'types'],
+      }),
+      'types/app.d.ts':
+        'declare module "#app-config" {\n  export const name: string;\n}\n',
+      'src/index.ts':
+        'import { name } from "#app-config";\nexport const n: string = name;\n',
+    });
+    expect(
+      await sourceTypeErrors(root, path.join(root, 'tsconfig.json')),
+    ).toEqual([]);
+  });
+
+  it("reads a .ts file's import of a component through vue-tsc when the module ships .vue files", async () => {
+    const root = await fixture({
+      'package.json': JSON.stringify({ name: 'fx', type: 'module' }),
+      'tsconfig.json': JSON.stringify({
+        compilerOptions: fixtureOptions,
+        include: ['src'],
+      }),
+      'src/Comp.vue':
+        '<script setup lang="ts">\nconst label: string = "hi";\n</script>\n<template><p>{{ label }}</p></template>\n',
+      'src/index.ts': 'export { default as Comp } from "./Comp.vue";\n',
+    });
+    const vue = await VueTools.required(root, 'typing .vue files');
+    expect(
+      await new TypeChecker(
+        root,
+        path.join(root, 'tsconfig.json'),
+        {},
+        vue,
+      ).sourceErrors([
+        path.join(root, 'src/index.ts'),
+        path.join(root, 'src/Comp.vue'),
+      ]),
+    ).toEqual([]);
+  });
+
+  it('takes an import of a #build template as the app supplies it', async () => {
+    const root = await fixture({
+      'package.json': '{}',
+      'tsconfig.json': FIXTURE_TSCONFIG,
+      'src/index.ts':
+        'import bundle from "#build/icon-bundle";\nexport const b: unknown = bundle;\n',
+    });
+    expect(
+      await sourceTypeErrors(root, path.join(root, 'tsconfig.json')),
+    ).toEqual([]);
+  });
+
   it('checks under the compiler options the declarations are emitted with', async () => {
     const root = await fixture(
       {
@@ -109,21 +192,52 @@ describe('TypeChecker.sourceErrors', () => {
   });
 });
 
-describe('TypeChecker.isSourceTest', () => {
-  it.each([
-    ['src/a.test.ts', true],
-    ['src/deep/a.spec.tsx', true],
-    ['src/__tests__/helper.ts', true],
-    ['src/a.ts', false],
-    ['scripts/a.test.ts', false],
-  ])('reads %s as a test under src: %s', (file, expected) => {
-    expect(TypeChecker.isSourceTest('/pkg', 'src', `/pkg/${file}`)).toBe(
-      expected,
-    );
-  });
-});
-
 describe('TypeChecker.declarationErrors', () => {
+  it('leaves out a written declaration only an ambient declaration reaches', async () => {
+    const root = await fixture({
+      'package.json': '{}',
+      'tsconfig.json': JSON.stringify({
+        compilerOptions: fixtureOptions,
+        include: ['src', 'types'],
+      }),
+      'src/index.ts': 'export {};\n',
+      'types/app.d.ts': '/// <reference path="../dist/runtime/x.d.ts" />\n',
+      'dist/runtime/x.d.ts': 'export type A = missing_ns.B;\n',
+      'dist/index.d.mts': 'export type I = number;\n',
+    });
+    expect(
+      await declarationTypeErrors(
+        root,
+        path.join(root, 'tsconfig.json'),
+        path.join(root, 'dist'),
+        [path.join(root, 'dist/index.d.mts')],
+      ),
+    ).toEqual([]);
+  });
+
+  it("reads the declarations with the app types the module's tsconfig includes", async () => {
+    const root = await fixture({
+      'package.json': '{}',
+      'tsconfig.json': JSON.stringify({
+        compilerOptions: fixtureOptions,
+        include: ['src', 'types'],
+      }),
+      'src/index.ts': 'export {};\n',
+      'types/router.d.ts':
+        'declare module "typed-router" {\n  export interface RouteMapApp {\n    home: string;\n  }\n}\n',
+      'dist/index.d.mts':
+        'import type { RouteMapApp } from "typed-router";\nexport type R = RouteMapApp;\n',
+    });
+    expect(
+      await declarationTypeErrors(
+        root,
+        path.join(root, 'tsconfig.json'),
+        path.join(root, 'dist'),
+        [path.join(root, 'dist/index.d.mts')],
+      ),
+    ).toEqual([]);
+  });
+
   it('reports an error inside the written declarations only', async () => {
     const root = await fixture({
       'package.json': '{}',

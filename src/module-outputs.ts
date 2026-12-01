@@ -4,17 +4,22 @@ import { createLogger } from 'vite';
 
 import { AfterBuildStep } from './after-build.js';
 import { BundledDeclarations } from './declarations/bundle.js';
+import { VueTools } from './declarations/vue.js';
 import { PLUGIN_PREFIX } from './defaults.js';
 import { exists } from './exists.js';
 import { HoistedTypes } from './hoisted-types.js';
 import { ModuleJson } from './module-json.js';
 import { TsconfigChain } from './nuxt-tsconfig.js';
 import { RuntimeBuild } from './runtime-build.js';
+import { RuntimeDirectory } from './runtime-directory.js';
 import { RuntimeExternals } from './runtime-externals.js';
 import { TypesEntry } from './types-entry.js';
 import type { TypeCheckWarn } from './declarations/type-check-report.js';
 import type { ResolvedOptions } from './resolved-options.js';
 import type { Plugin, ResolvedConfig } from 'vite';
+
+/** A runtime file the source check starts from: a script, a declaration or a component. */
+const SHIPPED_SOURCE_PATTERN = /\.(?:[cm]?[jt]sx?|vue)$/u;
 
 /**
  * The steps that run once the module bundle is written, each skipped after a failed build: the
@@ -119,9 +124,21 @@ export class ModuleOutputs {
           o.root,
           o.tsconfig,
         ).effective();
+        const runtime = o.runtimeDir
+          ? await new RuntimeDirectory(o.runtimeDir).files(o.runtimeExclude)
+          : [];
+        const shipped = runtime.map((file) =>
+          path.join(o.runtimeDir ?? '', file),
+        );
+        const shipsVue = shipped.some((file) => file.endsWith('.vue'));
         await new BundledDeclarations({
           root: o.root,
           entry: o.entry,
+          sources: [
+            ...Object.values(o.entry),
+            ...shipped.filter((file) => SHIPPED_SOURCE_PATTERN.test(file)),
+          ],
+          ...(shipsVue ? { vue: await VueTools.load(o.root) } : {}),
           tsconfig,
           external: o.external,
           exts: [o.extension],

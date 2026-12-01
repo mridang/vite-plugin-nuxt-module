@@ -4,6 +4,7 @@ import { searchForWorkspaceRoot } from 'vite';
 import { NUXT_TYPE_CHECK } from './defaults.js';
 import { DeclarationEmit } from './declaration-emit.js';
 import { TypeCheckReport } from './declarations/type-check-report.js';
+import { AppTypes } from './declarations/app-types.js';
 import { VueTools } from './declarations/vue.js';
 import { BuildPathGuard } from './no-build-paths.js';
 import { TsconfigChain } from './nuxt-tsconfig.js';
@@ -145,8 +146,10 @@ export class RuntimeDeclarations {
       return file
         ? program
             .getSemanticDiagnostics(file)
-            .filter((diagnostic) =>
-              UNRESOLVED_MODULE_CODES.has(diagnostic.code),
+            .filter(
+              (diagnostic) =>
+                UNRESOLVED_MODULE_CODES.has(diagnostic.code) &&
+                !AppTypes.isTemplateImport(ts, diagnostic),
             )
         : [];
     });
