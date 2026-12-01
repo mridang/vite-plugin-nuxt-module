@@ -100,7 +100,9 @@ They are optional peer dependencies of this package.
 A module's tsconfig usually extends `.nuxt/tsconfig.json`, which only `nuxi prepare` writes. The
 build never guesses around a missing one: it fails and says to run `nuxi prepare` (the usual
 `dev:prepare` script), or you set `prepare: true` and the build runs it first, in a child process, the
-way `nuxt-module-build prepare` does. `@nuxt/schema`, where `defineNuxtModule()`'s type comes from,
+way `nuxt-module-build prepare` does. While it runs, a stub stands in for the built module (`dist/module.mjs` loading
+`src/module.ts` through `jiti`, as `nuxt-module-build build --stub` writes), so a repository whose
+`.nuxtrc` lists the module by its own name prepares before its first build. `@nuxt/schema`, where `defineNuxtModule()`'s type comes from,
 is mapped for the declaration step through the module's `@nuxt/kit`, as Nuxt's generated tsconfig does.
 
 ## Options

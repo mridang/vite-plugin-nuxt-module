@@ -12,6 +12,7 @@ import { afterEach, describe, expect, it } from '@jest/globals';
 
 import { ModulePreparation, PREPARE_OVERRIDES } from '../src/prepare.js';
 import { isRecord } from '../src/is-record.js';
+import { pathExists } from './utils/fs.js';
 
 const INSTALLED_IN_PATTERN = /installed in/u;
 const MODULE_SETUP_FAILED_PATTERN = /module setup failed/u;
@@ -56,6 +57,17 @@ function fakeCli(dir: string, name: string, body = '') {
     ].join('\n'),
   };
 }
+
+/** A fake `jiti`, which the stub imports. */
+const fakeJiti = {
+  'node_modules/jiti/package.json': JSON.stringify({
+    name: 'jiti',
+    type: 'module',
+    exports: { '.': './index.mjs' },
+  }),
+  'node_modules/jiti/index.mjs':
+    'export const createJiti = () => ({ import: async () => ({}) });\n',
+};
 
 /** What the fake nuxi recorded about the run it was asked to do. */
 interface LoadedState {
@@ -161,5 +173,42 @@ describe('ModulePreparation.run', () => {
     await expect(
       new ModulePreparation(root, 'src/module.ts').run(),
     ).rejects.toThrow(MODULE_SETUP_FAILED_PATTERN);
+  }, 30_000);
+
+  it('stands a stub in for the built module while preparing, then removes it', async () => {
+    const root = await tree({
+      'package.json': '{}',
+      ...fakeJiti,
+      ...fakeCli(
+        'node_modules/@nuxt/cli',
+        'own',
+        '  const { existsSync } = await import("node:fs");\n  await writeFile(join(cwd, "stubbed.json"), JSON.stringify(existsSync(join(cwd, "dist/module.mjs"))));',
+      ),
+    });
+    await new ModulePreparation(
+      root,
+      'src/module.ts',
+      nodePath.join(root, 'dist/module.mjs'),
+    ).run();
+    expect([
+      JSON.parse(await readFile(nodePath.join(root, 'stubbed.json'), 'utf8')),
+      await pathExists(nodePath.join(root, 'dist/module.mjs')),
+    ]).toEqual([true, false]);
+  }, 30_000);
+
+  it('leaves a build that is already there as it is', async () => {
+    const root = await tree({
+      'package.json': '{}',
+      'dist/module.mjs': 'export default "built";\n',
+      ...fakeCli('node_modules/@nuxt/cli', 'own'),
+    });
+    await new ModulePreparation(
+      root,
+      'src/module.ts',
+      nodePath.join(root, 'dist/module.mjs'),
+    ).run();
+    expect(await readFile(nodePath.join(root, 'dist/module.mjs'), 'utf8')).toBe(
+      'export default "built";\n',
+    );
   }, 30_000);
 });

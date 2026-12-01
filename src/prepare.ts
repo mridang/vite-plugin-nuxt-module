@@ -5,6 +5,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import { firstFound } from './exists.js';
+import { ModuleStub } from './module-stub.js';
 import { PackageResolver } from './resolve.js';
 
 /** The Nuxt packages `nuxi` comes with, in the order they are looked for. */
@@ -57,10 +58,13 @@ export class ModulePreparation {
   /**
    * @param root - The module's directory.
    * @param moduleEntry - The module's source file, relative to `root`.
+   * @param output - Where the built module is written (absolute): a stub stands in for it while
+   *   the prepare runs, when no build is there yet (see {@link ModuleStub}).
    */
   public constructor(
     private readonly root: string,
     private readonly moduleEntry: string,
+    private readonly output?: string,
   ) {}
 
   /**
@@ -70,6 +74,30 @@ export class ModulePreparation {
    * @throws {Error} When Nuxt is not installed or the prepare fails, with its output.
    */
   public async run(): Promise<void> {
+    const stub = this.output
+      ? new ModuleStub(
+          this.root,
+          path.resolve(this.root, this.moduleEntry),
+          this.output,
+        )
+      : undefined;
+    const stubbed = (await stub?.write()) ?? false;
+    try {
+      await this.prepare();
+    } finally {
+      if (stubbed) {
+        await stub?.remove();
+      }
+    }
+  }
+
+  /**
+   * Runs `nuxi prepare` in a child process.
+   *
+   * @returns Nothing once it succeeded.
+   * @throws {Error} When Nuxt is not installed or the prepare fails, with its output.
+   */
+  private async prepare(): Promise<void> {
     const cli = await this.cli();
     if (!cli) {
       throw new Error(
