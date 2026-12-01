@@ -5,8 +5,10 @@ const SOURCE_MODULE_PATTERN = /\.(?:[cm]?tsx?|jsx)$/u;
 
 /**
  * Transpiles the scripts the build writes file by file (the runtime and the sources it imports
- * from outside it) with Vite's Oxc transform: with the module's tsconfig, so what it sets
- * (`useDefineForClassFields`, JSX) applies, and JSX compiled for Vue.
+ * from outside it) with Vite's Oxc transform, the way `mkdist` transpiles them with esbuild: with
+ * the module's tsconfig, so what it sets (`useDefineForClassFields`, JSX) applies, JSX compiled
+ * for Vue, and every import that only names types dropped, whatever `verbatimModuleSyntax` says,
+ * so a type-only import leaves no side-effect import of a module the runtime never loads.
  */
 export class ScriptTranspiler {
   /**
@@ -25,10 +27,28 @@ export class ScriptTranspiler {
     if (!SOURCE_MODULE_PATTERN.test(from)) {
       return source;
     }
-    const { code } = await transformWithOxc(source, from, {
+    return this.code(source, from, false);
+  }
+
+  /**
+   * TypeScript or JSX code transpiled to JavaScript.
+   *
+   * @param source - The code.
+   * @param filename - The file it is named after, whose extension gives its language.
+   * @param keepUnusedImports - Keep imports that no value of the code uses, as a component's
+   *   `<script setup>` needs: its template uses them, which the transform cannot see.
+   * @returns The JavaScript.
+   */
+  public async code(
+    source: string,
+    filename: string,
+    keepUnusedImports: boolean,
+  ): Promise<string> {
+    const { code } = await transformWithOxc(source, filename, {
       target: 'esnext',
       sourcemap: false,
       tsconfig: this.tsconfig,
+      typescript: { onlyRemoveTypeImports: keepUnusedImports },
       jsx: { runtime: 'automatic', importSource: 'vue', development: false },
     });
     return code;

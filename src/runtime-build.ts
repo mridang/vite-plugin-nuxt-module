@@ -69,15 +69,19 @@ export class RuntimeBuild {
     const tsconfig = await new TsconfigChain(o.root, o.tsconfig).optional(
       o.dts,
     );
-    const importers = await new RuntimeImporters(o.root).read(
+    const transpiler = new ScriptTranspiler(tsconfig);
+    const importers = await new RuntimeImporters(o.root, transpiler).read(
       files
         .filter((file) => !DECLARATION_RE.test(file))
         .map((file) => path.join(o.runtimeDir, file)),
     );
-    const outside = await new OutsideSources({
-      ...o,
-      sourceRoot: o.sourceRoot ?? path.join(o.root, SOURCE_ROOT),
-    }).collect(importers);
+    const outside = await new OutsideSources(
+      {
+        ...o,
+        sourceRoot: o.sourceRoot ?? path.join(o.root, SOURCE_ROOT),
+      },
+      transpiler,
+    ).collect(importers);
     const scope: SpecifierScope = {
       runtimeDir: o.runtimeDir,
       entries: {

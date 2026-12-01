@@ -70,6 +70,17 @@ export class SfcTransformer {
   }
 
   /**
+   * The directories `vue-sfc-transformer` is looked for in: the module, then each package of
+   * `nuxt-module-build`'s chain it has installed.
+   *
+   * @param root - The module's directory.
+   * @returns The directories, in order.
+   */
+  public static async chain(root: string): Promise<string[]> {
+    return SfcTransformer.dependencyChain(root, SFC_TRANSFORMER_CHAIN);
+  }
+
+  /**
    * `vue-sfc-transformer`: a module usually declares only `@nuxt/module-builder`, so with a strict
    * (pnpm) layout the transformer is reachable only through its `@nuxt/module-builder` → `unbuild`
    * → `mkdist` chain.
@@ -126,10 +137,7 @@ export class SfcTransformer {
    * @throws {Error} When none has it, with each failure.
    */
   private async importLoader(): Promise<VueLoader> {
-    const bases = await SfcTransformer.dependencyChain(
-      this.root,
-      SFC_TRANSFORMER_CHAIN,
-    );
+    const bases = await SfcTransformer.chain(this.root);
     const attempts = await bases.reduce<
       Promise<{ readonly loader?: VueLoader; readonly errors: string[] }>
     >(

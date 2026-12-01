@@ -173,17 +173,19 @@ describe('runtime imports of sources outside the runtime directory', () => {
     );
   }, 60_000);
 
-  it('declares each source the runtime imports, type-only imports included', async () => {
+  it('declares each source the runtime loads', async () => {
+    const out = await built();
+    expect(await output(out, 'defaultConfig.d.mts')).toContain(
+      'export declare const defaultConfig',
+    );
+  }, 60_000);
+
+  it('writes nothing for a source the runtime reaches only through type imports', async () => {
     const out = await built();
     expect([
-      await output(out, 'defaultConfig.d.mts'),
-      await output(out, 'types/options.d.mts'),
-      await output(out, 'runtime/server/limit.d.ts'),
-    ]).toEqual([
-      expect.stringContaining('from "./types/options.mjs"'),
-      expect.stringContaining('strict: boolean'),
-      expect.stringContaining('from "../../types/options.mjs"'),
-    ]);
+      await pathExists(nodePath.join(out, 'types/options.mjs')),
+      await pathExists(nodePath.join(out, 'types/options.d.mts')),
+    ]).toEqual([false, false]);
   }, 60_000);
 
   it("writes the sources a component's script imports", async () => {

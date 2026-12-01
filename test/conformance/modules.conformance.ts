@@ -6,7 +6,8 @@
  * `CONFORMANCE_MODULES` (comma-separated names) picks the modules to run; every report and log is
  * written to `.out/conformance/`.
  */
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { beforeAll, describe, expect, it } from '@jest/globals';
@@ -19,6 +20,7 @@ import { parseExpectations, ScorecardGate } from './scorecard.js';
 import type { Scorecard } from './scorecard.js';
 
 const HOUR = 60 * 60 * 1000;
+const TGZ_PATTERN = /\.tgz$/u;
 const PACKAGE_MANAGERS: readonly string[] = ['pnpm@11', 'yarn@1'];
 const selected = new Set(
   (process.env.CONFORMANCE_MODULES ?? '').split(',').filter(Boolean),
@@ -52,7 +54,14 @@ describe('conformance with @nuxt/module-builder', () => {
       ['install', '--prefix', tools, '--no-save', ...PACKAGE_MANAGERS],
       { cwd: PACKAGE_ROOT },
     );
-    tarball = await packModule(PACKAGE_ROOT, path.join(work, 'tarball'));
+    await run('npm', ['run', 'build'], { cwd: PACKAGE_ROOT });
+    const packed = await packModule(PACKAGE_ROOT, path.join(work, 'tarball'));
+    const digest = createHash('sha256')
+      .update(await readFile(packed))
+      .digest('hex')
+      .slice(0, 12);
+    tarball = packed.replace(TGZ_PATTERN, `-${digest}.tgz`);
+    await rename(packed, tarball);
     expectations = parseExpectations(
       await readFile(
         path.join(PACKAGE_ROOT, 'test/conformance/expectations.json'),
