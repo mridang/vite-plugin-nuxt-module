@@ -118,18 +118,18 @@ named constant, exported from the package.
 | `entry`          | none                                      | Further bundled entries (`{ server: "src/server.ts" }`, or a list named after its files). None may lie in `runtimeDir`.                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `runtimeDir`     | `src/runtime` (`NUXT_RUNTIME_DIR`)        | The runtime directory, when it exists. `false` for a module without one. A directory given and missing fails the build.                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `runtimeExclude` | `[]`                                      | Globs (relative to `runtimeDir`) of files to leave out, on top of tests and stories.                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| `sourceRoot`     | `src` (`SOURCE_ROOT`)                     | The directory holding the sources; its tests are not type-checked.                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `sourceRoot`     | `src` (`SOURCE_ROOT`)                     | The directory holding the sources: a source the runtime imports from outside `runtimeDir` is written at its path relative to it, and a self-import of the package maps into it.                                                                                                                                                                                                                                                                                                                                                      |
 | `extension`      | `.mjs` (`NUXT_EXTENSION`)                 | `.mjs` or `.js` (`.js` only in a `"type": "module"` package). Declarations follow: `.d.mts` or `.d.ts`.                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `tsconfig`       | `tsconfig.lib.json`, else `tsconfig.json` | The tsconfig the module is typed and transpiled with, else the nearest `tsconfig.json` above the project.                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `external`       | `[]`                                      | Specifiers to keep external, on top of the dependencies, the Nuxt packages (`NUXT_EXTERNALS`) and the Node built-ins.                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `bundle`         | `[]`                                      | Packages to inline on purpose: declared dependencies, or packages that would fail the build as implicitly bundled.                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `target`         | `node20` (`NODE_TARGET`)                  | The build target. Vite's `build.target` wins when it is set.                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | `sourcemap`      | off (`NUXT_SOURCEMAP`)                    | Source maps for the JS and the declarations. Vite's `build.sourcemap` is the fallback.                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| `dts`            | `{}`                                      | `false` writes no declarations. `{ compatible: true }` also writes each entry's `.d.mts` as `.d.ts`. `{ eager: true }` checks the whole program up front, for declarations that reach types through module augmentation.                                                                                                                                                                                                                                                                                                             |
+| `dts`            | `{}`                                      | `false` writes no declarations. `{ compatible: true }` also writes each entry's `.d.mts` as `.d.ts`, for `node10` resolution. `{ eager: true }` resolves every declaration up front (rolldown-plugin-dts `eager`), for declarations that reach types through module augmentation or re-exported namespaces.                                                                                                                                                                                                                          |
 | `commonjs`       | off (`NUXT_COMMONJS`)                     | Also write each bundled entry as CommonJS: `<name>.cjs` and `<name>.d.cts`, as module-builder does with `rollup.emitCJS`. It exports as module-builder's does: a module with only a default export is `module.exports`, and one that mixes default and named exports has all of them on `exports` (its `MIXED_EXPORTS` warning is tolerated). The `.d.cts` declares a lone default export as `export =`; where module-builder writes `export =` next to other exports, which TypeScript rejects (TS2309), it keeps `export default`. |
 | `moduleMeta`     | none                                      | Fields merged into `module.json`, after what `getMeta()` returns.                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| `prepare`        | `false`                                   | Run `nuxi prepare` first (see above).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| `allowWarnings`  | `[]`                                      | Warning codes to tolerate (for example `IMPLICIT_DEPENDENCY`, exported as a constant).                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `prepare`        | `false`                                   | Run `nuxi prepare` first, with a stub standing in for the built module while it runs (see [The module's tsconfig](#the-modules-tsconfig)).                                                                                                                                                                                                                                                                                                                                                                                           |
+| `allowWarnings`  | `[]`                                      | Warning codes to tolerate (for example `NUXT_IMPLICIT_DEPENDENCY`, exported as `IMPLICIT_DEPENDENCY`). `commonjs` adds `MIXED_EXPORTS`.                                                                                                                                                                                                                                                                                                                                                                                              |
 | `typeCheck`      | `strict` (`NUXT_TYPE_CHECK`)              | How the module is type-checked: `strict` fails the build on a type error, `warn` reports it and builds on, `off` skips the checks. See [Type checking](#type-checking).                                                                                                                                                                                                                                                                                                                                                              |
 
 Vite's own settings apply where they are set: `build.outDir` (default `dist`), `build.emptyOutDir`
@@ -187,14 +187,55 @@ every other warning); `off` skips them. The declarations are written in both, as
 Keep `strict` when the module can pass it: it is what catches a declaration that is wrong for
 every consumer.
 
+## Extra build steps
+
+There is no `build.config.ts` and no hook option: a step module-builder ran around the build (a
+`rollup:done` hook, a script chained after `nuxt-module-build build`) is an ordinary Vite plugin in
+the module's own Vite config, listed after `nuxtModule()`. Its `closeBundle` runs once the bundle is
+written, with Vite's own tools at hand. color-mode, for example, minifies a script it inlines into
+the page, which its `prepack` did with `esbuild --minify`:
+
+```ts
+// vite.config.ts
+import { readFile, writeFile } from 'node:fs/promises';
+import nuxtModule from '@mridang/vite-plugin-nuxt-module';
+import { defineConfig, minifySync } from 'vite';
+import type { Plugin } from 'vite';
+
+const minifiedScript: Plugin = {
+  name: 'minified-script',
+  apply: 'build',
+  async closeBundle() {
+    const code = await readFile('src/script.js', 'utf8');
+    await writeFile('dist/script.min.js', minifySync('script.js', code).code);
+  },
+};
+
+export default defineConfig({
+  plugins: [nuxtModule({ prepare: true }), minifiedScript],
+});
+```
+
+The conformance suite builds color-mode this way. A step that should run before the build uses
+`buildStart` instead, and one that only changes code uses the usual `transform` hooks.
+
 ## Differences from `@nuxt/module-builder`
 
 - It is a Vite plugin, so the module's Vite config is the one place a build is configured, and
-  anything else Vite offers (other plugins, `define`, `resolve`) works in it.
+  anything else Vite offers (other plugins, `define`, `resolve`) works in it, extra build steps
+  included (see [Extra build steps](#extra-build-steps)).
 - Warnings are errors, as is a package bundled without being a dependency.
 - The module is type-checked, strictly by default (see [Type checking](#type-checking)).
 - A missing `.nuxt/tsconfig.json` fails with a message instead of building with other options.
-- There is no `--stub` mode and no `build.config.ts`. `vite build --watch` rebuilds everything on a change.
+- The runtime is transpiled with Oxc rather than esbuild: the code is the same, but its formatting
+  is Oxc's (comments kept, indentation as written).
+- A `.d.cts` declares a default export as `export =` only when it is the entry's only export: next to
+  other exports module-builder's form is one TypeScript rejects (TS2309).
+- An inferred import type can name a package's root where module-builder names a subpath
+  (`import("nitropack")` for `import("nitropack/types")`): TypeScript picks the specifier.
+- There is no `--stub` command (`prepare: true` stubs the module while it prepares) and no
+  `build.config.ts`, so unbuild's extra `mkdist` entries (content's `src/features/`) are not built.
+  `vite build --watch` rebuilds everything on a change.
 
 ## How the build runs
 

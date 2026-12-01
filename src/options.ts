@@ -22,7 +22,11 @@ export interface NuxtModuleOptions {
   readonly runtimeDir?: string | false;
   /** Globs of runtime files (relative to the runtime directory) to skip, on top of tests and stories. */
   readonly runtimeExclude?: readonly string[];
-  /** The directory holding the sources, relative to the project root (default `src`): its tests are never typed. */
+  /**
+   * The directory holding the sources, relative to the project root (default `src`): a source the
+   * runtime imports from outside its directory is written at its path relative to it, and a
+   * self-import of the package maps into it.
+   */
   readonly sourceRoot?: string;
 
   /**

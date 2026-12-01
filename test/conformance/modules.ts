@@ -24,6 +24,11 @@ export interface ConformanceModule {
   readonly before: readonly string[];
   /** Shell commands run after a successful `vite build`. */
   readonly after: readonly string[];
+  /** More of the module's Vite config: imports, and plugins listed after `nuxtModule()`. */
+  readonly vite?: {
+    readonly imports: readonly string[];
+    readonly plugins: readonly string[];
+  };
   /** The app the plugin's build is installed into. */
   readonly app: SmokeApp;
 }
@@ -38,9 +43,16 @@ export const CONFORMANCE_MODULES: readonly ConformanceModule[] = [
     options: '{ prepare: true }',
     devDependencies: [],
     before: [],
-    after: [
-      './node_modules/.bin/esbuild --minify src/script.js --outfile=dist/script.min.js',
-    ],
+    after: [],
+    vite: {
+      imports: [
+        "import { readFile, writeFile } from 'node:fs/promises';",
+        "import { minifySync } from 'vite';",
+      ],
+      plugins: [
+        "{ name: 'minified-script', apply: 'build', async closeBundle() { const code = await readFile('src/script.js', 'utf8'); await writeFile('dist/script.min.js', minifySync('script.js', code).code); } }",
+      ],
+    },
     app: { dependencies: [], routes: { '/': 200, '/feature': 200 } },
   },
   {
