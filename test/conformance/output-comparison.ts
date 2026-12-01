@@ -19,6 +19,13 @@ export interface OutputDifferences {
   readonly runtimeEquivalent: readonly string[];
 }
 
+/**
+ * A shared chunk's content hash in its file name (`shared/icon.D__jzBct.d.mts`): each bundler
+ * hashes its own output, so the two builds never agree on it.
+ */
+const CHUNK_HASH_PATTERN =
+  /^(shared\/[^/]+)\.[\w-]{8}((?:\.d)?\.[cm]?[jt]s(?:\.map)?)$/u;
+
 /** The fields of a `module.json`, as JSON reads them. */
 type ModuleJson = Readonly<Record<string, unknown>>;
 
@@ -102,7 +109,8 @@ export class OutputComparison {
   }
 
   /**
-   * Every file under `directory`, relative to it with forward slashes, sorted.
+   * Every file under `directory`, relative to it with forward slashes, a shared chunk's hash
+   * replaced by `[hash]`, sorted.
    *
    * @param directory - A snapshot directory.
    * @returns Its files.
@@ -118,7 +126,8 @@ export class OutputComparison {
         path
           .relative(directory, path.join(entry.parentPath, entry.name))
           .split(path.sep)
-          .join('/'),
+          .join('/')
+          .replace(CHUNK_HASH_PATTERN, '$1.[hash]$2'),
       )
       .toSorted(compareText);
   }

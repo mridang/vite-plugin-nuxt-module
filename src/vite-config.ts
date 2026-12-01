@@ -1,9 +1,9 @@
 import { COMMONJS_EXTENSION, NODE_TARGET, OUT_DIR } from './defaults.js';
 import { exists } from './exists.js';
-import { ModuleOutputs } from './module-outputs.js';
 import { Tsconfig } from './tsconfig.js';
 import { WarningPolicy } from './warning-policy.js';
 import type { BuildOutcome } from './build-outcome.js';
+import type { ChunkNames } from './chunk-names.js';
 import type { ResolvedOptions } from './resolved-options.js';
 import type { OutputOptions } from 'rolldown';
 import type { UserConfig } from 'vite';
@@ -59,10 +59,10 @@ export class ViteConfig {
           cwd: o.root,
           output: o.commonjs
             ? [
-                ViteConfig.output('es', o.extension, 'named'),
-                ViteConfig.output('cjs', COMMONJS_EXTENSION, 'auto'),
+                ViteConfig.output('es', o.extension, 'named', o.chunks),
+                ViteConfig.output('cjs', COMMONJS_EXTENSION, 'auto', o.chunks),
               ]
-            : ViteConfig.output('es', o.extension, 'named'),
+            : ViteConfig.output('es', o.extension, 'named', o.chunks),
           onLog: policy.onLog,
           onwarn: policy.onwarn,
         },
@@ -71,7 +71,7 @@ export class ViteConfig {
   }
 
   /**
-   * One output of the bundle: entries named `<name><extension>`, shared chunks in `shared/`. A
+   * One output of the bundle: entries named `<name><extension>`, chunks as unbuild names them. A
    * Vite SSR build names entries `[name].js` whatever `lib.fileName` says, so the names are set
    * here. The CommonJS output exports a module with only a default export as `module.exports`,
    * as `@nuxt/module-builder`'s does.
@@ -79,19 +79,21 @@ export class ViteConfig {
    * @param format - The output format.
    * @param extension - The extension of its files.
    * @param exportMode - How its entries export.
+   * @param chunks - How its chunks are named.
    * @returns The output options.
    */
   private static output(
     format: 'es' | 'cjs',
     extension: string,
     exportMode: 'named' | 'auto',
+    chunks: ChunkNames,
   ): OutputOptions {
     return {
       format,
       entryFileNames: (chunk: { name: string }) => `${chunk.name}${extension}`,
       exports: exportMode,
       topLevelVar: false,
-      chunkFileNames: ModuleOutputs.sharedChunkFileNames(extension),
+      chunkFileNames: chunks.fileNames(extension),
     };
   }
 }

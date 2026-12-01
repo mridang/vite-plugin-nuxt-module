@@ -154,9 +154,21 @@ describe('the Vite config the plugin adds', () => {
   it('names shared chunks like @nuxt/module-builder', async () => {
     const config = await configFor(await packageRoot());
     const chunkOutput = config.build?.rolldownOptions?.output;
+    const names = Array.isArray(chunkOutput)
+      ? undefined
+      : chunkOutput?.chunkFileNames;
     expect(
-      Array.isArray(chunkOutput) ? undefined : chunkOutput?.chunkFileNames,
-    ).toBe('shared/[name].[hash].mjs');
+      typeof names === 'function'
+        ? names({
+            name: 'x',
+            isEntry: false,
+            isDynamicEntry: false,
+            facadeModuleId: null,
+            moduleIds: [],
+            exports: [],
+          })
+        : names,
+    ).toBe('shared/mod.[hash].mjs');
   });
 
   it("leaves the settings the project's own Vite config makes to it", async () => {

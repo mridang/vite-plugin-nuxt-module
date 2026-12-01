@@ -27,7 +27,9 @@ export interface BundledTypesOptions {
   /** Hand `tsconfig` to rolldown too, instead of letting it discover the nearest one next to each file. */
   readonly pinTsconfig?: boolean;
   /** Pattern for shared declaration chunks, per extension (default `[name]-[hash]<ext>`). */
-  readonly chunkFileNames?: (extension: string) => string;
+  readonly chunkFileNames?: (
+    extension: string,
+  ) => string | ((chunk: { readonly isDynamicEntry?: boolean }) => string);
   /** Write a `.d.mts.map` (`.d.ts.map`, ...) next to each declaration file (default on). */
   readonly sourcemap?: boolean;
   /** Compiler options over the tsconfig's own (and over the consumer options every declaration step sets). */
