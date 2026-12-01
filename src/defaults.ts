@@ -3,7 +3,10 @@
  * that does not overrides the matching option of `nuxtModule()`.
  */
 
-/** Directory holding a package's sources: its tests are never typed, and a self-import maps into it. */
+/**
+ * Directory holding a package's sources: a source the runtime imports from outside its directory
+ * is written at its path relative to it, and a self-import maps into it.
+ */
 export const SOURCE_ROOT = 'src';
 
 /** Directory the build writes to, relative to the package root (Vite's `build.outDir` wins). */
@@ -30,7 +33,7 @@ export const CONSUMER_COMPILER_OPTIONS = {
   customConditions: [] as string[],
 };
 
-/** Source files that are tests, relative to a source root: never shipped, never typed. */
+/** Runtime files that are tests, relative to the runtime directory: never shipped. */
 export const TEST_FILE_GLOBS: readonly string[] = [
   '**/*.spec.*',
   '**/*.test.*',
