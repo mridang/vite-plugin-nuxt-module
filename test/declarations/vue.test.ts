@@ -4,18 +4,18 @@ import path from 'node:path';
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
 
 import { FIXTURE_TSCONFIG, fixture } from '../utils/fixture.js';
-import { requiredVueTools, vueTools } from '../../src/declarations/vue.js';
+import { VueTools } from '../../src/declarations/vue.js';
 
 afterEach(() => {
   jest.resetModules();
 });
 
-describe('vueTools', () => {
+describe('VueTools.load', () => {
   it("loads the TypeScript vue-tsc runs on, not the package's own copy", async () => {
     const vueTsc = createRequire(import.meta.url).resolve(
       'vue-tsc/package.json',
     );
-    const tools = await vueTools(await fixture({ 'package.json': '{}' }));
+    const tools = await VueTools.load(await fixture({ 'package.json': '{}' }));
     expect(tools?.ts).toBe(createRequire(vueTsc)('typescript'));
   });
 
@@ -30,7 +30,7 @@ describe('vueTools', () => {
         '<script setup lang="ts">\nconst label: string = 1;\n</script>\n',
       'src/index.ts': 'export { default as Comp } from "./Comp.vue";\n',
     });
-    const tools = await vueTools(root);
+    const tools = await VueTools.load(root);
     const tsconfig = path.join(root, 'tsconfig.json');
     const options = {
       strict: true,
@@ -56,15 +56,15 @@ describe('vueTools', () => {
         },
       }),
     }));
-    const { vueTools: withoutVueTsc } =
+    const { VueTools: withoutVueTsc } =
       await import('../../src/declarations/vue.js');
-    expect(await withoutVueTsc(tmpdir())).toBeUndefined();
+    expect(await withoutVueTsc.load(tmpdir())).toBeUndefined();
   });
 });
 
-describe('requiredVueTools', () => {
+describe('VueTools.required', () => {
   it('returns the tools when vue-tsc is installed', async () => {
-    const tools = await requiredVueTools(tmpdir(), 'typing .vue files');
+    const tools = await VueTools.required(tmpdir(), 'typing .vue files');
     expect(tools.ts).toBeDefined();
   });
 
@@ -77,10 +77,10 @@ describe('requiredVueTools', () => {
         },
       }),
     }));
-    const { requiredVueTools: withoutVueTsc } =
+    const { VueTools: withoutVueTsc } =
       await import('../../src/declarations/vue.js');
     await expect(
-      withoutVueTsc(
+      withoutVueTsc.required(
         tmpdir(),
         'declarations: .vue sources are typed by vue-tsc',
       ),

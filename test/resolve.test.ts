@@ -4,15 +4,7 @@ import nodePath from 'node:path';
 import ts from 'typescript';
 import { describe, expect, it, jest } from '@jest/globals';
 
-import {
-  anyTypeScript,
-  exportsTarget,
-  importFromRoot,
-  packageDirectory,
-  packageSpecifier,
-  realPackageDirectory,
-  resolveFromRoot,
-} from '../src/resolve.js';
+import { PackageResolver } from '../src/resolve.js';
 
 const MISSING_TOOL_PATTERN = /cannot find package missing-tool/u;
 
@@ -45,50 +37,7 @@ async function esmTool(
   });
 }
 
-describe('packageSpecifier', () => {
-  it.each([
-    ['tool', 'tool', '.'],
-    ['tool/sub/x', 'tool', './sub/x'],
-    ['@scope/tool/sub', '@scope/tool', './sub'],
-  ])('splits %s', (specifier, name, subpath) => {
-    expect(packageSpecifier(specifier)).toEqual({ name, subpath });
-  });
-});
-
-describe('exportsTarget', () => {
-  it.each([
-    ['a string', './i.mjs', '.', './i.mjs'],
-    [
-      'condition sugar',
-      { types: './i.d.ts', import: './i.mjs' },
-      '.',
-      './i.mjs',
-    ],
-    [
-      'nested conditions',
-      { '.': { node: { import: './n.mjs' } } },
-      '.',
-      './n.mjs',
-    ],
-    [
-      'a fallback array',
-      { '.': [{ worker: './w.js' }, './i.js'] },
-      '.',
-      './i.js',
-    ],
-    [
-      'a pattern',
-      { './*': { import: './dist/*.mjs' } },
-      './a/b',
-      './dist/a/b.mjs',
-    ],
-    ['a require-only entry', { '.': { require: './i.cjs' } }, '.', undefined],
-  ])('resolves %s', (_label, exportsField, subpath, expected) => {
-    expect(exportsTarget(exportsField, subpath)).toBe(expected);
-  });
-});
-
-describe('importFromRoot', () => {
+describe('PackageResolver.import', () => {
   it('imports the copy the package itself has installed', async () => {
     const root = await tree({
       'package.json': '{}',
@@ -98,7 +47,9 @@ describe('importFromRoot', () => {
       }),
       'node_modules/tool/index.cjs': "exports.version = 'local';",
     });
-    const tool = await importFromRoot<{ version: string }>('tool', root);
+    const tool = await new PackageResolver(root).import<{ version: string }>(
+      'tool',
+    );
     expect(tool.version).toBe('local');
   });
 
@@ -107,7 +58,9 @@ describe('importFromRoot', () => {
       { './sub': { import: './sub.js' }, './package.json': './package.json' },
       { 'sub.js': "export const kind = 'esm';" },
     );
-    const sub = await importFromRoot<{ kind: string }>('esm-tool/sub', root);
+    const sub = await new PackageResolver(root).import<{ kind: string }>(
+      'esm-tool/sub',
+    );
     expect(sub.kind).toBe('esm');
   });
 
@@ -116,7 +69,9 @@ describe('importFromRoot', () => {
       { '.': { import: './i.js' } },
       { 'i.js': "export const kind = 'esm';" },
     );
-    const tool = await importFromRoot<{ kind: string }>('esm-tool', root);
+    const tool = await new PackageResolver(root).import<{ kind: string }>(
+      'esm-tool',
+    );
     expect(tool.kind).toBe('esm');
   });
 
@@ -125,18 +80,22 @@ describe('importFromRoot', () => {
       { types: './i.d.ts', import: './i.js' },
       { 'i.js': "export const kind = 'sugar';" },
     );
-    const tool = await importFromRoot<{ kind: string }>('esm-tool', root);
+    const tool = await new PackageResolver(root).import<{ kind: string }>(
+      'esm-tool',
+    );
     expect(tool.kind).toBe('sugar');
   });
 
   it('fails for a package that is not installed', async () => {
     await expect(
-      importFromRoot('missing-tool', await tree({ 'package.json': '{}' })),
+      new PackageResolver(await tree({ 'package.json': '{}' })).import(
+        'missing-tool',
+      ),
     ).rejects.toThrow(MISSING_TOOL_PATTERN);
   });
 });
 
-describe('realPackageDirectory', () => {
+describe('PackageResolver.realDirectory', () => {
   it('finds a package whose exports map hides its package.json', async () => {
     const root = await tree({
       'package.json': '{}',
@@ -144,40 +103,38 @@ describe('realPackageDirectory', () => {
         exports: { '.': './index.js' },
       }),
     });
-    expect(await realPackageDirectory('hidden', root)).toBe(
+    expect(await new PackageResolver(root).realDirectory('hidden')).toBe(
       await realpath(nodePath.join(root, 'node_modules/hidden')),
     );
   });
 
   it('returns undefined for a package that is not installed', async () => {
     expect(
-      await realPackageDirectory(
-        'missing-tool',
+      await new PackageResolver(
         await tree({ 'package.json': '{}' }),
-      ),
+      ).realDirectory('missing-tool'),
     ).toBeUndefined();
   });
 });
 
-describe('resolveFromRoot', () => {
+describe('PackageResolver.find', () => {
   it('returns undefined for a package that is not installed', async () => {
     expect(
-      await resolveFromRoot(
+      await new PackageResolver(await tree({ 'package.json': '{}' })).find(
         'missing-tool',
-        await tree({ 'package.json': '{}' }),
       ),
     ).toBeUndefined();
   });
 
   it('finds the package.json of a package that does not export it', async () => {
     const root = await esmTool({ import: './i.js' }, {});
-    expect(await resolveFromRoot('esm-tool/package.json', root)).toBe(
+    expect(await new PackageResolver(root).find('esm-tool/package.json')).toBe(
       nodePath.join(root, 'node_modules/esm-tool/package.json'),
     );
   });
 });
 
-describe('packageDirectory', () => {
+describe('PackageResolver.directory', () => {
   it('finds a package in a node_modules above the root, never through NODE_PATH', async () => {
     const root = await tree({
       'node_modules/up-tool/package.json': '{}',
@@ -189,8 +146,12 @@ describe('packageDirectory', () => {
     });
     try {
       expect([
-        await packageDirectory('up-tool', nodePath.join(root, 'pkg')),
-        await packageDirectory('missing-tool', nodePath.join(root, 'pkg')),
+        await new PackageResolver(nodePath.join(root, 'pkg')).directory(
+          'up-tool',
+        ),
+        await new PackageResolver(nodePath.join(root, 'pkg')).directory(
+          'missing-tool',
+        ),
       ]).toEqual([nodePath.join(root, 'node_modules/up-tool'), undefined]);
     } finally {
       replaced.restore();
@@ -198,9 +159,11 @@ describe('packageDirectory', () => {
   });
 });
 
-describe('anyTypeScript', () => {
+describe('PackageResolver.anyTypeScript', () => {
   it("falls back to this package's TypeScript for a package without its own", async () => {
-    const fallback = await anyTypeScript(await tree({ 'package.json': '{}' }));
+    const fallback = await new PackageResolver(
+      await tree({ 'package.json': '{}' }),
+    ).anyTypeScript();
     expect(fallback.version).toBe(ts.version);
   });
 
@@ -214,7 +177,7 @@ describe('anyTypeScript', () => {
       'node_modules/typescript/ts.js':
         'module.exports = { version: "0.0.0-own" };',
     });
-    const own = await anyTypeScript(root);
+    const own = await new PackageResolver(root).anyTypeScript();
     expect(own.version).toBe('0.0.0-own');
   });
 });

@@ -1,56 +1,44 @@
 import path from 'node:path';
 import { describe, expect, it } from '@jest/globals';
 
-import {
-  entryName,
-  namedEntries,
-  posixPath,
-  resolvedEntries,
-} from '../src/entries.js';
+import { EntryMap } from '../src/entries.js';
 
 const DUPLICATE_INDEX_NAME_PATTERN =
   /src\/a\/index\.ts and src\/b\/index\.ts are both named "index"/u;
 
-describe('entryName', () => {
+describe('EntryMap.nameOf', () => {
   it('drops the directory and the extension', () => {
-    expect(entryName('./src/lib/index.server.ts')).toBe('index.server');
+    expect(EntryMap.nameOf('./src/lib/index.server.ts')).toBe('index.server');
   });
 });
 
-describe('namedEntries', () => {
+describe('EntryMap.fromOption', () => {
   it('names listed files after their file name', () => {
-    expect(namedEntries(['src/a.ts', 'src/b/c.tsx'])).toEqual({
+    expect(EntryMap.fromOption(['src/a.ts', 'src/b/c.tsx']).entries).toEqual({
       a: 'src/a.ts',
       c: 'src/b/c.tsx',
     });
   });
 
   it('refuses two listed files with the same name instead of dropping one', () => {
-    expect(() => namedEntries(['src/a/index.ts', 'src/b/index.ts'])).toThrow(
-      DUPLICATE_INDEX_NAME_PATTERN,
-    );
+    expect(
+      () => EntryMap.fromOption(['src/a/index.ts', 'src/b/index.ts']).entries,
+    ).toThrow(DUPLICATE_INDEX_NAME_PATTERN);
   });
 
   it('keeps the names of a map', () => {
-    expect(namedEntries({ 'runtime/plugin': 'src/runtime/plugin.ts' })).toEqual(
-      {
-        'runtime/plugin': 'src/runtime/plugin.ts',
-      },
-    );
+    expect(
+      EntryMap.fromOption({ 'runtime/plugin': 'src/runtime/plugin.ts' })
+        .entries,
+    ).toEqual({
+      'runtime/plugin': 'src/runtime/plugin.ts',
+    });
   });
 });
 
-describe('posixPath', () => {
-  it('spells a Windows path the way Vite spells module ids', () => {
-    expect(posixPath(String.raw`C:\pkg\src\index.ts`)).toBe(
-      'C:/pkg/src/index.ts',
-    );
-  });
-});
-
-describe('resolvedEntries', () => {
+describe('EntryMap.resolved', () => {
   it('resolves every file against the root', () => {
-    expect(resolvedEntries({ index: 'src/index.ts' }, '/pkg')).toEqual({
+    expect(new EntryMap({ index: 'src/index.ts' }).resolved('/pkg')).toEqual({
       index: path.join('/pkg', 'src/index.ts'),
     });
   });

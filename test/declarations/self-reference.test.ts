@@ -2,10 +2,7 @@ import path from 'node:path';
 import { describe, expect, it } from '@jest/globals';
 
 import { fixture } from '../utils/fixture.js';
-import {
-  selfReferenceOptions,
-  typesTarget,
-} from '../../src/declarations/self-reference.js';
+import { SelfReference } from '../../src/declarations/self-reference.js';
 
 async function selfReferencing(
   exportsMap: unknown,
@@ -21,7 +18,7 @@ async function selfReferencing(
   });
 }
 
-describe('typesTarget', () => {
+describe('SelfReference.typesTarget', () => {
   it.each([
     ['./dist/index.d.ts', './dist/index.d.ts'],
     ['./dist/index.js', undefined],
@@ -30,11 +27,11 @@ describe('typesTarget', () => {
       './dist/index.d.mts',
     ],
   ])('finds the types target of %j', (entry, expected) => {
-    expect(typesTarget(entry)).toBe(expected);
+    expect(SelfReference.typesTarget(entry)).toBe(expected);
   });
 });
 
-describe('selfReferenceOptions', () => {
+describe('SelfReference.options', () => {
   it('maps an exports subpath whose types live in the declaration output to its source', async () => {
     const root = await selfReferencing({
       './config': {
@@ -42,12 +39,12 @@ describe('selfReferenceOptions', () => {
         default: './dist/config.js',
       },
     });
-    const options = await selfReferenceOptions(
+    const options = await new SelfReference(
       root,
       path.join(root, 'dist/types'),
       path.join(root, 'src'),
       path.join(root, 'tsconfig.json'),
-    );
+    ).options();
     expect(options.compilerOptions?.paths['pkg/config']).toEqual([
       path.join(root, 'src/config.tsx'),
     ]);
@@ -59,13 +56,13 @@ describe('selfReferenceOptions', () => {
       {},
       { 'src/cfg/main.ts': 'export default 1;' },
     );
-    const options = await selfReferenceOptions(
+    const options = await new SelfReference(
       root,
       path.join(root, 'dist'),
       path.join(root, 'src'),
       path.join(root, 'tsconfig.json'),
       { config: path.join(root, 'src/cfg/main.ts') },
-    );
+    ).options();
     expect(options.compilerOptions?.paths['pkg/config']).toEqual([
       path.join(root, 'src/cfg/main.ts'),
     ]);
@@ -75,12 +72,12 @@ describe('selfReferenceOptions', () => {
     const root = await selfReferencing({
       './config': { types: './dist/types/config.d.ts' },
     });
-    const options = await selfReferenceOptions(
+    const options = await new SelfReference(
       root,
       path.join(root, 'dist/types'),
       path.join(root, 'src'),
       path.join(root, 'tsconfig.json'),
-    );
+    ).options();
     expect(options.aliasesExclude?.some((r) => r.test('pkg/config'))).toBe(
       true,
     );
@@ -91,12 +88,12 @@ describe('selfReferenceOptions', () => {
       { './config': { types: './dist/types/config.d.ts' } },
       { compilerOptions: { paths: { '~/*': ['./src/*'] } } },
     );
-    const options = await selfReferenceOptions(
+    const options = await new SelfReference(
       root,
       path.join(root, 'dist/types'),
       path.join(root, 'src'),
       path.join(root, 'tsconfig.json'),
-    );
+    ).options();
     expect(options.compilerOptions?.paths['~/*']).toEqual([
       path.join(root, 'src/*'),
     ]);
@@ -112,12 +109,12 @@ describe('selfReferenceOptions', () => {
         }),
       },
     );
-    const options = await selfReferenceOptions(
+    const options = await new SelfReference(
       root,
       path.join(root, 'dist/types'),
       path.join(root, 'src'),
       path.join(root, 'tsconfig.json'),
-    );
+    ).options();
     expect(options.compilerOptions?.paths['~/*']).toEqual([
       path.join(root, 'src/*'),
     ]);
@@ -130,12 +127,12 @@ describe('selfReferenceOptions', () => {
       { 'src/index.ts': 'export const a = 1;' },
     );
     expect(
-      await selfReferenceOptions(
+      await new SelfReference(
         root,
         path.join(root, 'dist/types'),
         path.join(root, 'src'),
         path.join(root, 'tsconfig.json'),
-      ),
+      ).options(),
     ).toEqual({});
   });
 
@@ -148,12 +145,12 @@ describe('selfReferenceOptions', () => {
           '{ "compilerOptions": { "paths": { "~/*": ["./src/*"] } /* aliases */ } }',
       },
     );
-    const options = await selfReferenceOptions(
+    const options = await new SelfReference(
       root,
       path.join(root, 'dist/types'),
       path.join(root, 'src'),
       path.join(root, 'tsconfig.json'),
-    );
+    ).options();
     expect(options.compilerOptions?.paths['~/*']).toEqual([
       path.join(root, 'src/*'),
     ]);
@@ -162,12 +159,12 @@ describe('selfReferenceOptions', () => {
   it('adds nothing when no exports target lies in the declaration output', async () => {
     const root = await selfReferencing({ '.': { types: './index.d.ts' } });
     expect(
-      await selfReferenceOptions(
+      await new SelfReference(
         root,
         path.join(root, 'dist'),
         path.join(root, 'src'),
         path.join(root, 'tsconfig.json'),
-      ),
+      ).options(),
     ).toEqual({});
   });
 });

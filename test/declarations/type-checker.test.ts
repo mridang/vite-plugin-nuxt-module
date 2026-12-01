@@ -3,13 +3,9 @@ import path from 'node:path';
 import { describe, expect, it } from '@jest/globals';
 
 import { FIXTURE_TSCONFIG, fixture } from '../utils/fixture.js';
-import {
-  declarationTypeErrors,
-  isSourceTest,
-  reportTypeErrors,
-  sourceTypeErrors,
-} from '../../src/declarations/check.js';
+import { TypeChecker } from '../../src/declarations/type-checker.js';
 import { isRecord } from '../../src/is-record.js';
+import type { CompilerOverrides } from '../../src/declarations/type-checker.js';
 
 const INDEX_TS2322_ERROR_PATTERN = /^src\/index\.ts\(1,14\): error TS2322/u;
 const TS2688_PATTERN = /TS2688/u;
@@ -22,25 +18,28 @@ const fixtureOptions =
     ? fixtureTsconfig.compilerOptions
     : {};
 
-describe('reportTypeErrors', () => {
-  it('fails with the errors when strict', () => {
-    expect(() => {
-      reportTypeErrors('strict', 'declarations: 1 type error(s)', () => {});
-    }).toThrow('declarations: 1 type error(s)');
-  });
+const sourceTypeErrors = async (
+  root: string,
+  tsconfig: string,
+  options: {
+    readonly overrides?: CompilerOverrides;
+    readonly sourceRoot?: string;
+  } = {},
+): Promise<readonly string[]> =>
+  new TypeChecker(root, tsconfig, options.overrides).sourceErrors(
+    options.sourceRoot,
+  );
 
-  it('reports the errors as a warning when relaxed, saying so', () => {
-    const warned: string[] = [];
-    reportTypeErrors('warn', 'declarations: 1 type error(s)', (message) => {
-      warned.push(message);
-    });
-    expect(warned).toEqual([
-      'declarations: 1 type error(s)\n(reported only: typeCheck is "warn")',
-    ]);
-  });
-});
+const declarationTypeErrors = async (
+  root: string,
+  tsconfig: string,
+  outDir: string,
+  files: readonly string[],
+  overrides?: CompilerOverrides,
+): Promise<readonly string[]> =>
+  new TypeChecker(root, tsconfig, overrides).declarationErrors(outDir, files);
 
-describe('sourceTypeErrors', () => {
+describe('TypeChecker.sourceErrors', () => {
   it('reports a type error of the sources, relative to the root', async () => {
     const root = await fixture({
       'package.json': '{}',
@@ -110,7 +109,7 @@ describe('sourceTypeErrors', () => {
   });
 });
 
-describe('isSourceTest', () => {
+describe('TypeChecker.isSourceTest', () => {
   it.each([
     ['src/a.test.ts', true],
     ['src/deep/a.spec.tsx', true],
@@ -118,11 +117,13 @@ describe('isSourceTest', () => {
     ['src/a.ts', false],
     ['scripts/a.test.ts', false],
   ])('reads %s as a test under src: %s', (file, expected) => {
-    expect(isSourceTest('/pkg', 'src', `/pkg/${file}`)).toBe(expected);
+    expect(TypeChecker.isSourceTest('/pkg', 'src', `/pkg/${file}`)).toBe(
+      expected,
+    );
   });
 });
 
-describe('declarationTypeErrors', () => {
+describe('TypeChecker.declarationErrors', () => {
   it('reports an error inside the written declarations only', async () => {
     const root = await fixture({
       'package.json': '{}',

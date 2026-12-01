@@ -3,11 +3,7 @@ import { tmpdir } from 'node:os';
 import nodePath from 'node:path';
 import { describe, expect, it } from '@jest/globals';
 
-import {
-  isModulePackage,
-  namesFile,
-  readPackageJson,
-} from '../src/package-json.js';
+import { PackageManifest } from '../src/package-json.js';
 
 async function packageRoot(pkg: Record<string, unknown>): Promise<string> {
   const root = await mkdtemp(nodePath.join(tmpdir(), 'vite-package-json-'));
@@ -15,24 +11,27 @@ async function packageRoot(pkg: Record<string, unknown>): Promise<string> {
   return root;
 }
 
-describe('readPackageJson', () => {
+describe('PackageManifest.read', () => {
   it("reads the package's manifest", async () => {
-    const awaited1 = await readPackageJson(await packageRoot({ name: 'x' }));
+    const awaited1 = await PackageManifest.read(
+      await packageRoot({ name: 'x' }),
+    );
     expect(awaited1.name).toBe('x');
   });
 });
 
-describe('isModulePackage', () => {
+describe('PackageManifest.isModule', () => {
   it.each([
     [{ type: 'module' }, true],
     [{ type: 'commonjs' }, false],
     [{}, false],
   ])('%j is a module package: %s', async (pkg, expected) => {
-    expect(await isModulePackage(await packageRoot(pkg))).toBe(expected);
+    const manifest = await PackageManifest.read(await packageRoot(pkg));
+    expect(manifest.isModule).toBe(expected);
   });
 });
 
-describe('namesFile', () => {
+describe('PackageManifest.names', () => {
   it.each([
     [
       {
@@ -48,8 +47,22 @@ describe('namesFile', () => {
     [{}, false],
   ])('%j names dist/types.d.mts: %s', async (pkg, expected) => {
     const root = await packageRoot(pkg);
-    expect(await namesFile(root, nodePath.join(root, 'dist/types.d.mts'))).toBe(
+    const manifest = await PackageManifest.read(root);
+    expect(manifest.names(root, nodePath.join(root, 'dist/types.d.mts'))).toBe(
       expected,
     );
+  });
+});
+
+describe('PackageManifest.declaredDependencies', () => {
+  it('lists dependencies, peerDependencies and optionalDependencies but not devDependencies', async () => {
+    const root = await packageRoot({
+      dependencies: { a: '1' },
+      peerDependencies: { b: '1' },
+      optionalDependencies: { c: '1' },
+      devDependencies: { d: '1' },
+    });
+    const manifest = await PackageManifest.read(root);
+    expect(manifest.declaredDependencies()).toEqual(['a', 'b', 'c']);
   });
 });

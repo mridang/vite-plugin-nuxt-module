@@ -3,15 +3,11 @@ import { tmpdir } from 'node:os';
 import nodePath from 'node:path';
 import { describe, expect, it } from '@jest/globals';
 
-import { packageTypeScript } from '../src/resolve.js';
-import {
-  absolutePaths,
-  packageTsconfig,
-  parsedTsconfig,
-} from '../src/tsconfig.js';
+import { PackageResolver } from '../src/resolve.js';
+import { Tsconfig } from '../src/tsconfig.js';
 import { fixture } from './utils/fixture.js';
 
-describe('parsedTsconfig', () => {
+describe('Tsconfig.parse', () => {
   it('applies the extends chain, with overrides on top', async () => {
     const root = await fixture({
       'package.json': '{}',
@@ -23,14 +19,10 @@ describe('parsedTsconfig', () => {
         compilerOptions: {},
       }),
     });
-    const ts = await packageTypeScript(root);
-    const { options } = parsedTsconfig(
-      ts,
+    const ts = await new PackageResolver(root).typescript();
+    const { options } = new Tsconfig(
       nodePath.join(root, 'tsconfig.json'),
-      {
-        noEmit: true,
-      },
-    );
+    ).parse(ts, { noEmit: true });
     expect([options.strict, options.jsx, options.noEmit]).toEqual([
       true,
       ts.JsxEmit.Preserve,
@@ -41,14 +33,14 @@ describe('parsedTsconfig', () => {
   it('fails on a tsconfig it cannot read, naming it', async () => {
     const root = await fixture({ 'package.json': '{}' });
     const tsconfig = nodePath.join(root, 'missing.json');
-    const ts = await packageTypeScript(root);
-    expect(() => parsedTsconfig(ts, tsconfig)).toThrow(
+    const ts = await new PackageResolver(root).typescript();
+    expect(() => new Tsconfig(tsconfig).parse(ts)).toThrow(
       `cannot read ${tsconfig}`,
     );
   });
 });
 
-describe('absolutePaths', () => {
+describe('Tsconfig.absolutePaths', () => {
   it('resolves inherited paths against the tsconfig that declares them, and own ones against baseUrl', async () => {
     const root = await fixture({
       'package.json': '{}',
@@ -60,12 +52,11 @@ describe('absolutePaths', () => {
         compilerOptions: { baseUrl: './lib', paths: { 'b/*': ['b/*'] } },
       }),
     });
-    const ts = await packageTypeScript(root);
-    const paths = (name: string) =>
-      absolutePaths(
-        parsedTsconfig(ts, nodePath.join(root, name)).options,
-        nodePath.join(root, name),
-      );
+    const ts = await new PackageResolver(root).typescript();
+    const paths = (name: string) => {
+      const tsconfig = new Tsconfig(nodePath.join(root, name));
+      return tsconfig.absolutePaths(tsconfig.parse(ts).options);
+    };
     expect([paths('tsconfig.json'), paths('tsconfig.own.json')]).toEqual([
       { 'a/*': [nodePath.join(root, 'a/*')] },
       { 'b/*': [nodePath.join(root, 'lib/b/*')] },
@@ -73,11 +64,11 @@ describe('absolutePaths', () => {
   });
 
   it('is empty without paths', () => {
-    expect(absolutePaths({}, '/pkg/tsconfig.json')).toEqual({});
+    expect(new Tsconfig('/pkg/tsconfig.json').absolutePaths({})).toEqual({});
   });
 });
 
-describe('packageTsconfig', () => {
+describe('Tsconfig.locate', () => {
   const tree = async (files: Record<string, string>): Promise<string> => {
     const dir = await realpath(
       await mkdtemp(nodePath.join(tmpdir(), 'nuxt-module-tsconfig-')),
@@ -96,8 +87,8 @@ describe('packageTsconfig', () => {
     });
     const without = await tree({ 'tsconfig.json': '{}' });
     expect([
-      await packageTsconfig(withLibrary),
-      await packageTsconfig(without),
+      await Tsconfig.locate(withLibrary),
+      await Tsconfig.locate(without),
     ]).toEqual([
       nodePath.join(withLibrary, 'tsconfig.lib.json'),
       nodePath.join(without, 'tsconfig.json'),
@@ -109,14 +100,14 @@ describe('packageTsconfig', () => {
       'tsconfig.json': '{}',
       'packages/x/package.json': '{}',
     });
-    expect(await packageTsconfig(nodePath.join(root, 'packages/x'))).toBe(
+    expect(await Tsconfig.locate(nodePath.join(root, 'packages/x'))).toBe(
       nodePath.join(root, 'tsconfig.json'),
     );
   });
 
   it('takes a named tsconfig as it is, without looking further', async () => {
     const root = await tree({ 'tsconfig.json': '{}' });
-    expect(await packageTsconfig(root, 'tsconfig.build.json')).toBe(
+    expect(await Tsconfig.locate(root, 'tsconfig.build.json')).toBe(
       nodePath.join(root, 'tsconfig.build.json'),
     );
   });

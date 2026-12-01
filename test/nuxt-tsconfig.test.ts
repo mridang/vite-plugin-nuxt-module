@@ -2,11 +2,7 @@ import nodePath from 'node:path';
 import ts from 'typescript';
 import { describe, expect, it } from '@jest/globals';
 
-import {
-  effectiveTsconfig,
-  missingTsconfigFile,
-  optionalTsconfig,
-} from '../src/nuxt-tsconfig.js';
+import { TsconfigChain } from '../src/nuxt-tsconfig.js';
 import { fixture } from './utils/fixture.js';
 
 const CANNOT_READ_PATTERN = /cannot read/u;
@@ -19,14 +15,14 @@ const BUILD_TSCONFIG_MISSING_PATTERN =
 const tree = async (files: Record<string, string>): Promise<string> =>
   fixture(files, { link: ['typescript'] });
 
-describe('missingTsconfigFile', () => {
+describe('TsconfigChain.missing', () => {
   it('accepts a config whose relative extends exist', async () => {
     const root = await tree({
       'tsconfig.json': '{ "extends": "./base" }',
       'base.json': '{}',
     });
     expect(
-      await missingTsconfigFile(ts, nodePath.join(root, 'tsconfig.json')),
+      await TsconfigChain.missing(ts, nodePath.join(root, 'tsconfig.json')),
     ).toBeUndefined();
   });
 
@@ -35,7 +31,7 @@ describe('missingTsconfigFile', () => {
       'tsconfig.json': '{ "extends": "./.nuxt/tsconfig.json" }',
     });
     expect(
-      await missingTsconfigFile(ts, nodePath.join(root, 'tsconfig.json')),
+      await TsconfigChain.missing(ts, nodePath.join(root, 'tsconfig.json')),
     ).toBe(nodePath.join(root, '.nuxt/tsconfig.json'));
   });
 
@@ -46,7 +42,7 @@ describe('missingTsconfigFile', () => {
         '{ "compilerOptions": { "paths": { "~/*": ["../*"] } }, /* generated */ "include": ["../src"] }',
     });
     expect(
-      await missingTsconfigFile(ts, nodePath.join(root, 'tsconfig.json')),
+      await TsconfigChain.missing(ts, nodePath.join(root, 'tsconfig.json')),
     ).toBeUndefined();
   });
 
@@ -56,22 +52,22 @@ describe('missingTsconfigFile', () => {
       'base.json': '{}',
     });
     expect(
-      await missingTsconfigFile(ts, nodePath.join(root, 'tsconfig.json')),
+      await TsconfigChain.missing(ts, nodePath.join(root, 'tsconfig.json')),
     ).toBeUndefined();
   });
 
   it('names a file that cannot be read as a tsconfig', async () => {
     const root = await tree({ 'tsconfig.json': '{ "extends": ' });
     await expect(
-      missingTsconfigFile(ts, nodePath.join(root, 'tsconfig.json')),
+      TsconfigChain.missing(ts, nodePath.join(root, 'tsconfig.json')),
     ).rejects.toThrow(CANNOT_READ_PATTERN);
   });
 });
 
-describe('effectiveTsconfig', () => {
+describe('TsconfigChain.effective', () => {
   it('uses a config whose chain is complete as it is', async () => {
     const root = await tree({ 'tsconfig.json': '{}', 'package.json': '{}' });
-    expect(await effectiveTsconfig(root)).toBe(
+    expect(await new TsconfigChain(root, undefined).effective()).toBe(
       nodePath.join(root, 'tsconfig.json'),
     );
   });
@@ -82,7 +78,7 @@ describe('effectiveTsconfig', () => {
         '{ "compilerOptions": { "paths": { "@/*": ["./src/*"] }, }, "include": ["src/**/*.ts"], }',
       'package.json': '{}',
     });
-    expect(await effectiveTsconfig(root)).toBe(
+    expect(await new TsconfigChain(root, undefined).effective()).toBe(
       nodePath.join(root, 'tsconfig.json'),
     );
   });
@@ -92,7 +88,9 @@ describe('effectiveTsconfig', () => {
       'tsconfig.json': '{ "extends": "./.nuxt/tsconfig.json" }',
       'package.json': '{}',
     });
-    await expect(effectiveTsconfig(root)).rejects.toThrow(NUXI_PREPARE_PATTERN);
+    await expect(
+      new TsconfigChain(root, undefined).effective(),
+    ).rejects.toThrow(NUXI_PREPARE_PATTERN);
   });
 
   it('fails on any other broken chain instead of guessing options', async () => {
@@ -100,28 +98,27 @@ describe('effectiveTsconfig', () => {
       'tsconfig.json': '{ "extends": "./base.json" }',
       'package.json': '{}',
     });
-    await expect(effectiveTsconfig(root)).rejects.toThrow(
-      BASE_JSON_MISSING_PATTERN,
-    );
+    await expect(
+      new TsconfigChain(root, undefined).effective(),
+    ).rejects.toThrow(BASE_JSON_MISSING_PATTERN);
   });
 });
 
-describe('optionalTsconfig', () => {
+describe('TsconfigChain.optional', () => {
   it('needs no tsconfig for a module that writes no declarations', async () => {
     const root = await tree({ 'package.json': '{}' });
     expect(
-      await optionalTsconfig(
+      await new TsconfigChain(
         nodePath.join(root, 'x'),
         'tsconfig.build.json',
-        false,
-      ),
+      ).optional(false),
     ).toBeUndefined();
   });
 
   it('fails without a tsconfig when one is required', async () => {
     const root = await tree({ 'package.json': '{}' });
     await expect(
-      optionalTsconfig(root, 'tsconfig.build.json', true),
+      new TsconfigChain(root, 'tsconfig.build.json').optional(true),
     ).rejects.toThrow(BUILD_TSCONFIG_MISSING_PATTERN);
   });
 });

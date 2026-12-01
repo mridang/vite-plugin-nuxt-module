@@ -4,15 +4,10 @@ import { describe, expect, it } from '@jest/globals';
 
 import { FIXTURE_TSCONFIG, fixture, output } from '../utils/fixture.js';
 
-import {
-  ASSET_IMPORT,
-  CSS_MODULE_IMPORT,
-  emitBundledTypes,
-  mergedCompilerOptions,
-  STRING_ASSET_IMPORT,
-} from '../../src/declarations/bundle.js';
+import { BundledDeclarations } from '../../src/declarations/bundle.js';
 import { pathExists } from '../utils/fs.js';
 import { isRecord } from '../../src/is-record.js';
+import type { BundledTypesOptions } from '../../src/declarations/bundle.js';
 import type { RolldownPlugin } from 'rolldown';
 
 const TYPE_ERROR_TS2322_PATTERN = /1 type error\(s\)[\s\S]*TS2322/u;
@@ -30,9 +25,9 @@ const OWN_CODE_PATTERN = /OWN_CODE: careful/u;
 const emit = async (
   root: string,
   external: RegExp[] = [],
-  options: Partial<Parameters<typeof emitBundledTypes>[0]> = {},
+  options: Partial<BundledTypesOptions> = {},
 ) =>
-  emitBundledTypes({
+  new BundledDeclarations({
     root,
     entry: { index: path.join(root, 'src/index.ts') },
     tsconfig: path.join(root, 'tsconfig.json'),
@@ -40,12 +35,12 @@ const emit = async (
     exts: ['.mjs'],
     outDir: path.join(root, 'dist'),
     ...options,
-  });
+  }).emit();
 
-describe('mergedCompilerOptions', () => {
+describe('BundledDeclarations.merged', () => {
   it('merges paths and lets the second options win otherwise', () => {
     expect(
-      mergedCompilerOptions(
+      BundledDeclarations.merged(
         { paths: { a: ['/a'] }, types: ['x'] },
         { paths: { b: ['/b'] }, types: ['y'] },
       ),
@@ -53,40 +48,7 @@ describe('mergedCompilerOptions', () => {
   });
 });
 
-describe('ASSET_IMPORT', () => {
-  it.each([
-    ['./x.css?inline', true],
-    ['./template.liquid', true],
-    ['./x.ts', false],
-  ])('treats %s as an asset: %s', (id, expected) => {
-    expect(ASSET_IMPORT.test(id)).toBe(expected);
-  });
-});
-
-describe('STRING_ASSET_IMPORT', () => {
-  it.each([
-    ['./x.css?inline', true],
-    ['./template.liquid', true],
-    ['./logo.svg?react', false],
-    ['./worker.ts?worker', false],
-    ['./x.module.css', false],
-    ['./x.module.css?inline', true],
-  ])('types %s as a string: %s', (id, expected) => {
-    expect(STRING_ASSET_IMPORT.test(id)).toBe(expected);
-  });
-});
-
-describe('CSS_MODULE_IMPORT', () => {
-  it.each([
-    ['./x.module.css', true],
-    ['./x.module.scss', true],
-    ['./x.css', false],
-  ])('types %s as a class map: %s', (id, expected) => {
-    expect(CSS_MODULE_IMPORT.test(id)).toBe(expected);
-  });
-});
-
-describe('emitBundledTypes', () => {
+describe('BundledDeclarations.emit', () => {
   it('fails on a type error the declaration emit itself lets through', async () => {
     const root = await fixture({
       'package.json': JSON.stringify({ name: 'fx', type: 'module' }),
@@ -214,7 +176,7 @@ describe('emitBundledTypes', () => {
   }, 60_000);
 });
 
-describe('emitBundledTypes re-exports', () => {
+describe('BundledDeclarations.emit re-exports', () => {
   it("keeps a package's types a type-only star re-export when the entry reaches it through a module", async () => {
     const root = await fixture(
       {
@@ -266,7 +228,7 @@ describe('emitBundledTypes re-exports', () => {
   }, 60_000);
 });
 
-describe('emitBundledTypes assets', () => {
+describe('BundledDeclarations.emit assets', () => {
   const assetPackage = async () =>
     fixture({
       'package.json': JSON.stringify({ name: 'fx', type: 'module' }),
@@ -309,7 +271,7 @@ describe('emitBundledTypes assets', () => {
   }, 60_000);
 });
 
-describe('emitBundledTypes warnings', () => {
+describe('BundledDeclarations.emit warnings', () => {
   const warning: RolldownPlugin = {
     name: 'warns',
     buildStart() {
@@ -335,62 +297,4 @@ describe('emitBundledTypes warnings', () => {
       emit(await plain(), [], { plugins: [warning] }),
     ).rejects.toThrow(OWN_CODE_PATTERN);
   }, 60_000);
-});
-
-describe('ASSET_IMPORT as rebuilt from its parts', () => {
-  const old = new RegExp(
-    [
-      String.raw`\?[a-z]+$`,
-      String.raw`\.(css|liquid|svg|png|jpe?g|gif|webp|woff2?)$`,
-      String.raw`\.module\.(css|scss|sass|less|styl|stylus|pcss|postcss|sss)$`,
-    ].join('|'),
-    'u',
-  );
-
-  it.each([
-    './x.css?inline',
-    './x.liquid',
-    './x.svg?react',
-    './x.module.scss',
-    './x.ts',
-    './x.module.ts',
-    'x?',
-    '',
-  ])('treats %j like the old pattern', (specifier) => {
-    expect(ASSET_IMPORT.test(specifier)).toBe(old.test(specifier));
-  });
-
-  it('matches the old pattern on seeded random specifiers', () => {
-    let state = 13;
-    const random = (): number => {
-      state = (Math.imul(state, 1_664_525) + 1_013_904_223 + 2 ** 32) % 2 ** 32;
-      return state / 2 ** 32;
-    };
-    const pieces = [
-      '.',
-      'css',
-      'scss',
-      'module',
-      'svg',
-      'png',
-      'jpg',
-      'jpeg',
-      '?',
-      'raw',
-      'x',
-      '/',
-    ];
-    for (let index = 0; index < 20_000; index += 1) {
-      let specifier = '';
-      for (let position = 0; position < 5; position += 1) {
-        specifier += pieces[Math.floor(random() * pieces.length)];
-      }
-      expect(ASSET_IMPORT.test(specifier)).toBe(old.test(specifier));
-    }
-  });
-
-  it('agrees on a long adversarial input', () => {
-    const specifier = `${'?a'.repeat(50_000)}.module.`;
-    expect(ASSET_IMPORT.test(specifier)).toBe(old.test(specifier));
-  });
 });

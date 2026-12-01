@@ -12,8 +12,9 @@ import { describe, expect, it } from '@jest/globals';
 
 import { createLogger } from 'vite';
 import { nuxtModule } from '../src/index.js';
-import { buildConfig } from '../src/plugin.js';
-import { resolveOptions } from '../src/options.js';
+import { BuildOutcome } from '../src/build-outcome.js';
+import { OptionsResolver } from '../src/resolved-options.js';
+import { ViteConfig } from '../src/vite-config.js';
 import {
   buildFixture,
   FIXTURE_TSCONFIG,
@@ -219,9 +220,12 @@ describe('the Vite config the plugin adds', () => {
 
   it('describes the same build whoever calls it', async () => {
     const root = await packageRoot();
-    const o = await resolveOptions({}, root);
+    const o = await new OptionsResolver({}, root).resolve();
     const logger = createLogger('silent');
-    const awaited1 = await buildConfig(o, {}, logger, { failed: false });
+    const awaited1 = await new ViteConfig(o, {}).build(
+      logger,
+      new BuildOutcome(),
+    );
     expect(awaited1.build?.rolldownOptions?.cwd).toBe(root);
   });
 });

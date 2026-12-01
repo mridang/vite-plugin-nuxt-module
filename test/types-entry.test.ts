@@ -1,11 +1,11 @@
 import { describe, expect, it } from '@jest/globals';
 
-import { typesEntry } from '../src/types-entry.js';
+import { TypesEntry } from '../src/types-entry.js';
 
-describe('typesEntry', () => {
+describe('TypesEntry.declaration', () => {
   it('derives ModuleOptions from the module when it exports none', async () => {
     expect(
-      await typesEntry(
+      await TypesEntry.declaration(
         'declare const _default: unknown;\nexport default _default;\n',
         './module.mjs',
       ),
@@ -15,7 +15,7 @@ describe('typesEntry', () => {
   });
 
   it("re-exports the module's own ModuleOptions as a type", async () => {
-    const text = await typesEntry(
+    const text = await TypesEntry.declaration(
       'export interface ModuleOptions { a: string }\n',
       './module.mjs',
     );
@@ -26,7 +26,7 @@ describe('typesEntry', () => {
   });
 
   it("extends the Nuxt hooks with the module's", async () => {
-    const text = await typesEntry(
+    const text = await TypesEntry.declaration(
       'export interface ModuleOptions {}\nexport interface ModuleRuntimeHooks {}\nexport interface ModuleHooks {}\n',
       './module.mjs',
     );
@@ -42,7 +42,7 @@ describe('typesEntry', () => {
 
   it('re-exports star exports from their own module', async () => {
     expect(
-      await typesEntry(
+      await TypesEntry.declaration(
         'export interface ModuleOptions {}\nexport * from "./shared/types.mjs";\n',
         './module.mjs',
       ),

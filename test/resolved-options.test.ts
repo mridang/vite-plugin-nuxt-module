@@ -3,8 +3,11 @@ import { tmpdir } from 'node:os';
 import nodePath from 'node:path';
 import { describe, expect, it } from '@jest/globals';
 
-import { matchesAny } from '../src/externals.js';
-import { resolveOptions } from '../src/options.js';
+import { Matchers } from '../src/matchers.js';
+import { OptionsResolver } from '../src/resolved-options.js';
+import type { NuxtModuleOptions } from '../src/options.js';
+import type { ResolvedOptions } from '../src/resolved-options.js';
+import type { UserConfig } from 'vite';
 
 const MODULE_MISSING_PATTERN =
   /no module to build: src\/module\.ts does not exist/u;
@@ -48,7 +51,14 @@ async function packageRoot(
   return root;
 }
 
-describe('resolveOptions', () => {
+const resolveOptions = async (
+  options: NuxtModuleOptions,
+  root: string,
+  vite?: Pick<UserConfig, 'build'>,
+): Promise<ResolvedOptions> =>
+  new OptionsResolver(options, root, vite).resolve();
+
+describe('OptionsResolver', () => {
   it('builds the module and its per-file runtime by default', async () => {
     const root = await packageRoot();
     const o = await resolveOptions({}, root);
@@ -190,7 +200,7 @@ describe('resolveOptions', () => {
     ['node:fs'],
   ])('leaves %s to the app', async (id) => {
     const awaited9 = await resolveOptions({}, await packageRoot());
-    expect(matchesAny(id, awaited9.external)).toBe(true);
+    expect(new Matchers(awaited9.external).matches(id)).toBe(true);
   });
 
   it('leaves a declared dependency and an extra external alone, and inlines the rest', async () => {
@@ -200,9 +210,9 @@ describe('resolveOptions', () => {
     );
     const { external } = await resolveOptions({ external: ['extra'] }, root);
     expect([
-      matchesAny('dep', external),
-      matchesAny('extra', external),
-      matchesAny('other', external),
+      new Matchers(external).matches('dep'),
+      new Matchers(external).matches('extra'),
+      new Matchers(external).matches('other'),
     ]).toEqual([true, true, false]);
   });
 
