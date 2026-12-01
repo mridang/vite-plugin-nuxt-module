@@ -102,10 +102,10 @@
   "turnstile": {
     "strict": true,
     "built": true,
-    "files": false,
+    "files": true,
     "moduleJson": true,
     "runtime": false,
-    "exports": false,
+    "exports": true,
     "types": false,
     "smoke": true
   },

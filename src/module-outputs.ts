@@ -5,7 +5,7 @@ import { createLogger } from 'vite';
 import { AfterBuildStep } from './after-build.js';
 import { BundledDeclarations } from './declarations/bundle.js';
 import { VueTools } from './declarations/vue.js';
-import { PLUGIN_PREFIX } from './defaults.js';
+import { COMMONJS_EXTENSION, PLUGIN_PREFIX } from './defaults.js';
 import { exists } from './exists.js';
 import { HoistedTypes } from './hoisted-types.js';
 import { ModuleJson } from './module-json.js';
@@ -141,7 +141,7 @@ export class ModuleOutputs {
           ...(shipsVue ? { vue: await VueTools.load(o.root) } : {}),
           tsconfig,
           external: o.external,
-          exts: [o.extension],
+          exts: o.commonjs ? [o.extension, COMMONJS_EXTENSION] : [o.extension],
           outDir,
           pinTsconfig: true,
           eager: o.eager,

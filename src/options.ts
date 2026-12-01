@@ -63,6 +63,13 @@ export interface NuxtModuleOptions {
   readonly moduleMeta?: Readonly<Record<string, unknown>>;
 
   /**
+   * Also write each bundled entry as CommonJS, `<name>.cjs` with its `<name>.d.cts`, next to the
+   * ES build (default off), as `@nuxt/module-builder` does with `rollup.emitCJS`, for a package
+   * whose `exports` give `require` consumers a target.
+   */
+  readonly commonjs?: boolean;
+
+  /**
    * Run `nuxi prepare` first: Nuxt loads the module and writes `.nuxt/` (its tsconfig, `#app`,
    * `#imports`, `#build/*` types), which the module's tsconfig extends. Off by default, as in
    * `nuxt-module-build build`: a module usually prepares in `dev:prepare`, and a build whose

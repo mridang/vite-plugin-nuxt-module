@@ -248,4 +248,17 @@ describe('OptionsResolver', () => {
     const o = await resolveOptions({ dts: false }, await packageRoot());
     expect([o.dts, o.compatible, o.eager]).toEqual([false, false, false]);
   });
+
+  it.each([
+    [{}, false],
+    [{ commonjs: true }, true],
+  ])('writes CommonJS with %j: %s', async (options, expected) => {
+    const o = await resolveOptions(options, await packageRoot());
+    expect(o.commonjs).toBe(expected);
+  });
+
+  it('tolerates the warning a CommonJS build of mixed exports raises', async () => {
+    const o = await resolveOptions({ commonjs: true }, await packageRoot());
+    expect(o.allowWarnings).toContain('MIXED_EXPORTS');
+  });
 });

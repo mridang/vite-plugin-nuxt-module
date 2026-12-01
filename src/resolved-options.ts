@@ -4,6 +4,7 @@ import {
   NUXT_EXTENSION,
   NUXT_EXTENSIONS,
   NUXT_EXTERNALS,
+  NUXT_COMMONJS,
   NUXT_MODULE_ENTRY,
   NUXT_SOURCEMAP,
   NUXT_TYPE_CHECK,
@@ -19,6 +20,13 @@ import type { TypeCheck } from './defaults.js';
 import type { Matcher } from './matchers.js';
 import type { NuxtModuleOptions } from './options.js';
 import type { UserConfig } from 'vite';
+
+/**
+ * Warnings the CommonJS build raises by design: it exports the way `@nuxt/module-builder`'s does
+ * (`exports: "auto"`), so a module mixing a default export with named ones has all of them on
+ * `exports`, which Rolldown reports as `MIXED_EXPORTS`.
+ */
+const COMMONJS_WARNINGS: readonly string[] = ['MIXED_EXPORTS'];
 
 /** Everything the build and its steps need, derived from {@link NuxtModuleOptions} and the Vite config. */
 export interface ResolvedOptions {
@@ -40,6 +48,7 @@ export interface ResolvedOptions {
   readonly compatible: boolean;
   readonly eager: boolean;
   readonly moduleMeta?: Readonly<Record<string, unknown>>;
+  readonly commonjs: boolean;
   readonly prepare: boolean;
   readonly sourcemap: boolean;
   readonly allowWarnings: readonly string[];
@@ -120,10 +129,14 @@ export class OptionsResolver {
       compatible: dts?.compatible === true,
       eager: dts?.eager === true,
       moduleMeta: options.moduleMeta,
+      commonjs: options.commonjs ?? NUXT_COMMONJS,
       prepare: options.prepare === true,
       sourcemap:
         options.sourcemap ?? Boolean(userBuild?.sourcemap ?? NUXT_SOURCEMAP),
-      allowWarnings: options.allowWarnings ?? [],
+      allowWarnings: [
+        ...(options.allowWarnings ?? []),
+        ...(options.commonjs ? COMMONJS_WARNINGS : []),
+      ],
       typeCheck,
     };
   }
