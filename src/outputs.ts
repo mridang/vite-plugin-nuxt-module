@@ -1,5 +1,6 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { createLogger } from 'vite';
 
 import { emitBundledTypes } from './declarations/bundle.js';
 import { PLUGIN_PREFIX } from './defaults.js';
@@ -12,7 +13,7 @@ import { buildRuntime, declarationRuntimeExternals } from './runtime.js';
 import { effectiveTsconfig } from './nuxt-tsconfig.js';
 import { writeTypesEntry } from './types-entry.js';
 import type { ResolvedOptions } from './options.js';
-import type { Plugin } from 'vite';
+import type { Plugin, ResolvedConfig } from 'vite';
 
 /** Where shared chunks of the bundled module go, per extension (what `nuxt-module-build` writes). */
 export const sharedChunkFileNames = (extension: string): string =>
@@ -107,6 +108,17 @@ export async function moduleDeclarationOptions(
   };
 }
 
+/**
+ * Where `typeCheck: "warn"` reports type errors: a logger of its own at the build's log level. The
+ * build's logger fails the build on every warning it records, which is what `warn` is there to avoid.
+ */
+function typeCheckWarn(config: Pick<ResolvedConfig, 'logLevel'>) {
+  const logger = createLogger(config.logLevel);
+  return (message: string): void => {
+    logger.warn(`[${PLUGIN_PREFIX}] ${message}`);
+  };
+}
+
 /** `<name>.d.ts` copies of each bundled entry's `<name>.d.mts`, for consumers on `node10` resolution. */
 export async function writeCompatibleDeclarations(
   outDir: string,
@@ -142,6 +154,8 @@ export function nuxtRuntime(options: () => ResolvedOptions): Plugin {
       dts: o.dts,
       tsconfig: o.tsconfig,
       outDir: path.resolve(config.root, config.build.outDir),
+      typeCheck: o.typeCheck,
+      warn: typeCheckWarn(config),
       sourceRoot: path.resolve(o.root, o.sourceRoot),
     });
   });
@@ -169,6 +183,8 @@ export function nuxtModuleOutputs(options: () => ResolvedOptions): Plugin {
         allowWarnings: o.allowWarnings,
         sourcemap: o.sourcemap,
         sourceRoot: o.sourceRoot,
+        typeCheck: o.typeCheck,
+        warn: typeCheckWarn(config),
         compilerOptions: await moduleDeclarationOptions(o.root, tsconfig),
         chunkFileNames: sharedChunkFileNames,
         plugins: o.runtimeDir

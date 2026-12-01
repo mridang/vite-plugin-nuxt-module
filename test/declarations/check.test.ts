@@ -6,6 +6,7 @@ import { FIXTURE_TSCONFIG, fixture } from '../utils/fixture.js';
 import {
   declarationTypeErrors,
   isSourceTest,
+  reportTypeErrors,
   sourceTypeErrors,
 } from '../../src/declarations/check.js';
 import { isRecord } from '../../src/is-record.js';
@@ -20,6 +21,24 @@ const fixtureOptions =
   isRecord(fixtureTsconfig) && isRecord(fixtureTsconfig.compilerOptions)
     ? fixtureTsconfig.compilerOptions
     : {};
+
+describe('reportTypeErrors', () => {
+  it('fails with the errors when strict', () => {
+    expect(() => {
+      reportTypeErrors('strict', 'declarations: 1 type error(s)', () => {});
+    }).toThrow('declarations: 1 type error(s)');
+  });
+
+  it('reports the errors as a warning when relaxed, saying so', () => {
+    const warned: string[] = [];
+    reportTypeErrors('warn', 'declarations: 1 type error(s)', (message) => {
+      warned.push(message);
+    });
+    expect(warned).toEqual([
+      'declarations: 1 type error(s)\n(reported only: typeCheck is "warn")',
+    ]);
+  });
+});
 
 describe('sourceTypeErrors', () => {
   it('reports a type error of the sources, relative to the root', async () => {
