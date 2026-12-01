@@ -6,7 +6,9 @@ import {
   NUXT_EXTERNALS,
   NUXT_MODULE_ENTRY,
   NUXT_SOURCEMAP,
+  NUXT_TYPE_CHECK,
   SOURCE_ROOT,
+  TYPE_CHECK_MODES,
 } from './defaults.js';
 import { namedEntries, resolvedEntries } from './entries.js';
 import { exists } from './exists.js';
@@ -16,6 +18,7 @@ import { moduleRuntimeDir } from './runtime.js';
 import type { Matcher } from './externals.js';
 import type { EntryOption } from './entries.js';
 import type { UserConfig } from 'vite';
+import type { TypeCheck } from './defaults.js';
 
 /** Options of {@link nuxtModule}. Every default is a named constant in `defaults.ts`. */
 export interface NuxtModuleOptions {
@@ -86,6 +89,15 @@ export interface NuxtModuleOptions {
   readonly prepare?: boolean;
   /** Warning codes to tolerate (every other warning fails the build). */
   readonly allowWarnings?: readonly string[];
+
+  /**
+   * How the module is type-checked (default `strict`). `strict` fails the build on a type error in
+   * the sources, in the written declarations, or on a runtime import TypeScript cannot resolve.
+   * `warn` reports the same errors as warnings and builds on; `off` skips the checks. The
+   * declarations are written in every mode. `@nuxt/module-builder` never type-checks: relax this
+   * for a module whose declarations name types only the consuming app supplies.
+   */
+  readonly typeCheck?: TypeCheck;
 }
 
 /** Everything the build and its steps need, derived from {@link NuxtModuleOptions} and the Vite config. */
@@ -111,6 +123,7 @@ export interface ResolvedOptions {
   readonly prepare: boolean;
   readonly sourcemap: boolean;
   readonly allowWarnings: readonly string[];
+  readonly typeCheck: TypeCheck;
 }
 
 /**
@@ -158,6 +171,12 @@ export async function resolveOptions(
       `nuxtModule: ${inRuntime.map((f) => path.relative(root, f)).join(', ')} lie in the runtime directory, which is built file by file; remove them from \`entry\``,
     );
   }
+  const typeCheck = options.typeCheck ?? NUXT_TYPE_CHECK;
+  if (!TYPE_CHECK_MODES.includes(typeCheck)) {
+    throw new Error(
+      `nuxtModule: typeCheck ${typeCheck} is not one of ${TYPE_CHECK_MODES.join(', ')}`,
+    );
+  }
   const dts = options.dts === false ? undefined : (options.dts ?? {});
   return {
     root,
@@ -179,5 +198,6 @@ export async function resolveOptions(
       options.sourcemap ??
       Boolean(userConfig.build?.sourcemap ?? NUXT_SOURCEMAP),
     allowWarnings: options.allowWarnings ?? [],
+    typeCheck,
   };
 }

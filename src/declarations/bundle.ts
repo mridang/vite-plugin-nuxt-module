@@ -4,16 +4,23 @@ import { dts } from 'rolldown-plugin-dts';
 
 import {
   CONSUMER_COMPILER_OPTIONS,
+  NUXT_TYPE_CHECK,
   PLUGIN_PREFIX,
   SOURCE_ROOT,
 } from '../defaults.js';
 import { noBuildPaths } from '../no-build-paths.js';
 import { failOnDeclarationWarnings } from '../warnings.js';
 import { isRecord } from '../is-record.js';
-import { declarationTypeErrors, sourceTypeErrors } from './check.js';
+import {
+  consoleWarn,
+  declarationTypeErrors,
+  reportTypeErrors,
+  sourceTypeErrors,
+} from './check.js';
 import { finishedDeclarations } from './rendered.js';
 import { selfReferenceOptions } from './self-reference.js';
-import type { CompilerOverrides } from './check.js';
+import type { CompilerOverrides, TypeCheckWarn } from './check.js';
+import type { TypeCheck } from '../defaults.js';
 import type { Matcher } from '../externals.js';
 import type { RolldownPlugin } from 'rolldown';
 
@@ -130,6 +137,10 @@ export interface BundledTypesOptions {
   compilerOptions?: CompilerOverrides;
   /** The source root, relative to `root` (default `src`): its tests are not type-checked, and a self-import maps into it. */
   sourceRoot?: string;
+  /** How the sources and the written declarations are type-checked (default `strict`). */
+  typeCheck?: TypeCheck;
+  /** Where `typeCheck: "warn"` reports the type errors (default the console). */
+  warn?: TypeCheckWarn;
 }
 
 /**
@@ -150,7 +161,8 @@ export function mergedCompilerOptions(
 /**
  * Writes one bundled declaration file per entry and extension into `outDir`, with
  * `rolldown-plugin-dts` (the engine `tsdown` uses). The sources are type-checked first (a type
- * error fails the build), and the written entry declarations after, as a consumer reads them. A package that imports its own name has the
+ * error fails the build), and the written entry declarations after, as a consumer reads them;
+ * `typeCheck` relaxes both (see {@link TypeCheck}), and the declarations are written either way. A package that imports its own name has the
  * self-reference mapped to its sources (see {@link selfReferenceOptions}): its own declarations
  * are not written yet when the check runs.
  */
@@ -169,13 +181,20 @@ export async function emitBundledTypes(
     selfReference.compilerOptions,
     o.compilerOptions,
   );
-  const sourceErrors = await sourceTypeErrors(o.root, o.tsconfig, {
-    overrides: compilerOptions,
-    sourceRoot,
-  });
+  const typeCheck = o.typeCheck ?? NUXT_TYPE_CHECK;
+  const warn = o.warn ?? consoleWarn;
+  const sourceErrors =
+    typeCheck === 'off'
+      ? []
+      : await sourceTypeErrors(o.root, o.tsconfig, {
+          overrides: compilerOptions,
+          sourceRoot,
+        });
   if (sourceErrors.length > 0) {
-    throw new Error(
+    reportTypeErrors(
+      typeCheck,
       `declarations: ${sourceErrors.length} type error(s):\n${sourceErrors.join('\n')}`,
+      warn,
     );
   }
   const sourcemap = o.sourcemap ?? true;
@@ -231,16 +250,21 @@ export async function emitBundledTypes(
   );
   await bundle.close();
   // Read with the options they were emitted under: the `paths` / `types` a framework hoists for its consumers.
-  const errors = await declarationTypeErrors(
-    o.root,
-    o.tsconfig,
-    o.outDir,
-    written,
-    compilerOptions,
-  );
+  const errors =
+    typeCheck === 'off'
+      ? []
+      : await declarationTypeErrors(
+          o.root,
+          o.tsconfig,
+          o.outDir,
+          written,
+          compilerOptions,
+        );
   if (errors.length > 0) {
-    throw new Error(
+    reportTypeErrors(
+      typeCheck,
       `declarations: the written declarations have ${errors.length} type error(s):\n${errors.join('\n')}`,
+      warn,
     );
   }
 }

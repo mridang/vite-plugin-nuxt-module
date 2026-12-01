@@ -31,6 +31,8 @@ import {
 import { optionalTsconfig } from './nuxt-tsconfig.js';
 import { transformSfc } from './vue-sfc.js';
 import type { SpecifierScope } from './specifiers.js';
+import type { TypeCheck } from './defaults.js';
+import type { TypeCheckWarn } from './declarations/check.js';
 import type { Plugin } from 'vite';
 import type { RolldownPlugin } from 'rolldown';
 
@@ -83,6 +85,10 @@ export interface RuntimeOptions {
   /** The module's tsconfig, as given (see {@link optionalTsconfig}). */
   readonly tsconfig: string | undefined;
   readonly outDir: string;
+  /** How the runtime declarations' unresolved imports are reported (default `strict`). */
+  readonly typeCheck?: TypeCheck;
+  /** Where `typeCheck: "warn"` reports them. */
+  readonly warn?: TypeCheckWarn;
 }
 
 /** The runtime files that ship, relative to the runtime directory. */

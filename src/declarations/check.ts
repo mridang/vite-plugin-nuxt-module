@@ -10,12 +10,36 @@ import { matchesAnyGlob } from '../glob.js';
 import { packageTypeScript } from '../resolve.js';
 import { parsedTsconfig } from '../tsconfig.js';
 import type { TS } from '../tsconfig.js';
+import type { TypeCheck } from '../defaults.js';
 import type {
   CompilerOptions,
   Diagnostic,
   FormatDiagnosticsHost,
   ParsedCommandLine,
 } from 'typescript';
+
+/** Where a relaxed type check (`typeCheck: "warn"`) reports what it finds. */
+export type TypeCheckWarn = (message: string) => void;
+
+/**
+ * Reports a failed type check (`message`) the way `mode` asks: `strict` throws it, `warn` hands it
+ * to `warn` and lets the build go on. `off` never gets here: the check does not run.
+ */
+export function reportTypeErrors(
+  mode: TypeCheck,
+  message: string,
+  warn: TypeCheckWarn,
+): void {
+  if (mode === 'strict') {
+    throw new Error(message);
+  }
+  warn(`${message}\n(reported only: typeCheck is "${mode}")`);
+}
+
+/** The default {@link TypeCheckWarn}: the console, where a build prints what it reports. */
+export const consoleWarn: TypeCheckWarn = (message) => {
+  console.warn(message);
+};
 
 /** `diagnostics` that are errors, formatted relative to `root`. */
 function errors(

@@ -8,6 +8,7 @@ import {
   rewriteRuntimeTypeAliases,
 } from '../src/runtime-declarations.js';
 import { FIXTURE_TSCONFIG, fixture, output } from './utils/fixture.js';
+import { pathExists } from './utils/fs.js';
 
 const LIB_X_IMPORT_PATTERN = /from ["']\.\/lib\/x\.js["']/u;
 const UNRESOLVED_IMPORTS_PATTERN =
@@ -80,13 +81,22 @@ describe('emitRuntimeDeclarations', () => {
       },
       { link },
     );
-  const emit = async (root: string, scripts: string[], vues: string[] = []) =>
+  const emit = async (
+    root: string,
+    scripts: string[],
+    vues: string[] = [],
+    check: Pick<
+      Parameters<typeof emitRuntimeDeclarations>[0],
+      'typeCheck' | 'warn'
+    > = {},
+  ) =>
     emitRuntimeDeclarations(
       {
         root,
         runtimeDir: nodePath.join(root, 'src/runtime'),
         outDir: nodePath.join(root, 'dist'),
         scope: { runtimeDir: nodePath.join(root, 'src/runtime'), entries: {} },
+        ...check,
       },
       scripts.map((f) => nodePath.join(root, f)),
       vues.map((f) => nodePath.join(root, f)),
@@ -131,6 +141,30 @@ describe('emitRuntimeDeclarations', () => {
       UNRESOLVED_IMPORTS_PATTERN,
     );
   });
+
+  it.each([
+    ['warn', [expect.stringMatching(UNRESOLVED_IMPORTS_PATTERN)]],
+    ['off', []],
+  ] as const)(
+    'declares a runtime import TypeScript cannot resolve with typeCheck %s, reporting %j',
+    async (typeCheck, expected) => {
+      const root = await module({
+        'src/runtime/plugin.ts':
+          'import { defineNuxtPlugin } from "#imports";\nexport default defineNuxtPlugin(() => {});\n',
+      });
+      const warned: string[] = [];
+      await emit(root, ['src/runtime/plugin.ts'], [], {
+        typeCheck,
+        warn: (message) => {
+          warned.push(message);
+        },
+      });
+      expect([
+        await pathExists(nodePath.join(root, 'dist/runtime/plugin.d.ts')),
+        warned,
+      ]).toEqual([true, expected]);
+    },
+  );
 
   it('types a runtime import through an ambient declaration the tsconfig compiles with', async () => {
     const root = await module({

@@ -3,7 +3,12 @@ import path from 'node:path';
 
 import { searchForWorkspaceRoot } from 'vite';
 
-import { CONSUMER_COMPILER_OPTIONS, RUNTIME_OUT_DIR } from './defaults.js';
+import {
+  CONSUMER_COMPILER_OPTIONS,
+  NUXT_TYPE_CHECK,
+  RUNTIME_OUT_DIR,
+} from './defaults.js';
+import { consoleWarn, reportTypeErrors } from './declarations/check.js';
 import { posixPath } from './entries.js';
 import { assertNoBuildPaths } from './no-build-paths.js';
 import { requiredVueTools } from './declarations/vue.js';
@@ -16,6 +21,8 @@ import {
 } from './specifiers.js';
 import { effectiveTsconfig } from './nuxt-tsconfig.js';
 import type { SpecifierScope } from './specifiers.js';
+import type { TypeCheck } from './defaults.js';
+import type { TypeCheckWarn } from './declarations/check.js';
 import type TS from 'typescript';
 
 const SCRIPT_EXTENSION_PATTERN = /\.([mc])?[jt]sx?$/u;
@@ -35,6 +42,10 @@ export interface RuntimeDeclarationsOptions {
   readonly outDir: string;
   readonly tsconfig: string | undefined;
   readonly scope: SpecifierScope;
+  /** How an import TypeScript cannot resolve is reported (default `strict`: it fails the build). */
+  readonly typeCheck?: TypeCheck;
+  /** Where `typeCheck: "warn"` reports it (default the console). */
+  readonly warn?: TypeCheckWarn;
 }
 
 /** Where a source file's declaration is written by TypeScript (no `outDir`): next to it. */
@@ -108,7 +119,7 @@ const UNRESOLVED_MODULE_CODES: ReadonlySet<number> = new Set([2307, 2792]);
  * tsconfig compiles with (a `declare module "#imports"` shim). A runtime with `.vue` files fails without it (`mkdist`
  * warns and ships those components untyped). A declaration the compiler cannot emit for a runtime file fails the
  * build, as `nuxt-module-build` fails it, and so does an import it cannot resolve (`#imports` before `prepare`), whose
- * types the declaration would silently lose to `any`; other type errors do not (type checking is its own step).
+ * types the declaration would silently lose to `any`, unless `typeCheck` relaxes that; other type errors do not (type checking is its own step).
  * Relative specifiers then get explicit extensions, like `mkdist`'s `addRelativeDeclarationExtensions`, and `#app`
  * imports become `nuxt/app`. A declaration that names the build machine's paths fails the build too.
  */
@@ -147,7 +158,8 @@ export async function emitRuntimeDeclarations(
       options,
       host,
     });
-    const unresolved = inputs.flatMap((input) => {
+    const typeCheck = o.typeCheck ?? NUXT_TYPE_CHECK;
+    const unresolved = (typeCheck === 'off' ? [] : inputs).flatMap((input) => {
       const file = program.getSourceFile(input);
       return file
         ? program
@@ -156,8 +168,10 @@ export async function emitRuntimeDeclarations(
         : [];
     });
     if (unresolved.length > 0) {
-      throw new Error(
+      reportTypeErrors(
+        typeCheck,
         `nuxtModule: the runtime imports modules TypeScript cannot resolve, whose types its declarations would lose:\n${ts.formatDiagnostics(unresolved, host)}Run \`nuxi prepare\` (or set \`prepare: true\`) with a tsconfig that extends .nuxt/tsconfig.json, or declare them in the tsconfig's files.`,
+        o.warn ?? consoleWarn,
       );
     }
     const result = program.emit();

@@ -20,6 +20,9 @@ const DEFAULT_PACKAGE = {
   type: 'module',
 };
 
+const UNKNOWN_TYPE_CHECK_PATTERN =
+  /typeCheck loose is not one of strict, warn, off/u;
+
 /** A module package: `src/module.ts` and an empty `src/runtime` unless `files` says otherwise. */
 async function packageRoot(
   files: Record<string, string> = DEFAULT_FILES,
@@ -209,6 +212,26 @@ describe('resolveOptions', () => {
       await packageRoot(),
     );
     expect([o.dts, o.compatible, o.eager]).toEqual([true, true, true]);
+  });
+
+  it('type-checks strictly by default', async () => {
+    const o = await resolveOptions({}, await packageRoot());
+    expect(o.typeCheck).toBe('strict');
+  });
+
+  it('reads a relaxed type check', async () => {
+    const o = await resolveOptions({ typeCheck: 'warn' }, await packageRoot());
+    expect(o.typeCheck).toBe('warn');
+  });
+
+  it('refuses a type-check mode it does not know', async () => {
+    await expect(
+      resolveOptions(
+        // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- a mode the type rules out, as a JavaScript config could pass it
+        { typeCheck: 'loose' as unknown as 'warn' },
+        await packageRoot(),
+      ),
+    ).rejects.toThrow(UNKNOWN_TYPE_CHECK_PATTERN);
   });
 
   it('turns declarations off', async () => {

@@ -83,7 +83,8 @@ They are optional peer dependencies of this package.
   relative import of the file built per file, in the JS and in the declarations; a runtime file
   importing a bundled entry (`../../shared`) points at that entry's output.
 - **Type-checks the module.** The module's sources are checked before its declarations are written,
-  and the written declarations are checked again as a consumer reads them.
+  and the written declarations are checked again as a consumer reads them. See
+  [Type checking](#type-checking) for how to relax it.
 - **Writes `module.json` and `types.d.mts`.** The module is imported once built to read `getMeta()`.
 
 ### The module's tsconfig
@@ -116,15 +117,47 @@ named constant, exported from the package.
 | `moduleMeta`     | none                                      | Fields merged into `module.json`, after what `getMeta()` returns.                                                                                                                                                        |
 | `prepare`        | `false`                                   | Run `nuxi prepare` first (see above).                                                                                                                                                                                    |
 | `allowWarnings`  | `[]`                                      | Warning codes to tolerate (for example `IMPLICIT_DEPENDENCY`, exported as a constant).                                                                                                                                   |
+| `typeCheck`      | `strict` (`NUXT_TYPE_CHECK`)              | How the module is type-checked: `strict` fails the build on a type error, `warn` reports it and builds on, `off` skips the checks. See [Type checking](#type-checking).                                                  |
 
 Vite's own settings apply where they are set: `build.outDir` (default `dist`), `build.emptyOutDir`
 (default on), `build.minify` (default off), `build.target` and `build.sourcemap`, and `root`.
+
+## Type checking
+
+With `typeCheck: "strict"`, the default, three checks fail the build:
+
+- the module's sources, checked with its tsconfig the way `tsc -p` checks them (the tests under
+  `sourceRoot` left out), before any declaration is written;
+- the written declarations (the bundled entries' and the runtime files they reach), checked as a
+  consumer reads them, without `skipLibCheck`, so a declaration that names a type it never declares
+  fails here instead of turning into `any` in the consuming app;
+- a runtime import TypeScript cannot resolve (`#imports` before `nuxi prepare`), whose types the
+  runtime's declarations would lose.
+
+`@nuxt/module-builder` runs none of these: it emits declarations and ships whatever comes out. That
+is why a module that builds with it can fail here. Some failures are real type errors in the
+module's sources. Others are types only the consuming app supplies: a `declare module "vue-router"`
+augmentation the app generates, a `#build/...` template, a `.vue` file imported from a `.ts` one, a
+schema type the module augments elsewhere. They resolve in the app and nowhere else, so the module
+build cannot check them.
+
+For such a module, relax the check rather than turn declarations off:
+
+```ts
+nuxtModule({ typeCheck: 'warn' });
+```
+
+`warn` runs the same checks and prints their errors as warnings (they do not fail the build, unlike
+every other warning); `off` skips them. The declarations are written in both, as with `strict`.
+Keep `strict` when the module can pass it: it is what catches a declaration that is wrong for
+every consumer.
 
 ## Differences from `@nuxt/module-builder`
 
 - It is a Vite plugin, so the module's Vite config is the one place a build is configured, and
   anything else Vite offers (other plugins, `define`, `resolve`) works in it.
 - Warnings are errors, as is a package bundled without being a dependency.
+- The module is type-checked, strictly by default (see [Type checking](#type-checking)).
 - A missing `.nuxt/tsconfig.json` fails with a message instead of building with other options.
 - There is no `--stub` mode and no `build.config.ts`. `vite build --watch` rebuilds everything on a change.
 

@@ -8,9 +8,12 @@ export {
   NUXT_MODULE_ENTRY,
   NUXT_RUNTIME_DIR,
   NUXT_SOURCEMAP,
+  NUXT_TYPE_CHECK,
   OUT_DIR,
   SOURCE_ROOT,
+  TYPE_CHECK_MODES,
 } from './defaults.js';
+export type { TypeCheck } from './defaults.js';
 export type { EntryOption } from './entries.js';
 export type { Matcher } from './externals.js';
 export type { NuxtModuleOptions } from './options.js';

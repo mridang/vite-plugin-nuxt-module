@@ -67,6 +67,21 @@ export const NUXT_EXTERNALS: readonly (string | RegExp)[] = [
   /^vue-demi($|\/)/u,
 ];
 
+/**
+ * How the build type-checks the module (`typeCheck`): `strict` fails it on a type error in the
+ * sources or in the written declarations, `warn` reports them and builds on, `off` checks nothing.
+ */
+export type TypeCheck = 'strict' | 'warn' | 'off';
+
+/** The type-check modes, in order of strictness. */
+export const TYPE_CHECK_MODES: readonly TypeCheck[] = ['strict', 'warn', 'off'];
+
+/**
+ * How the module is type-checked when `typeCheck` is not given: strictly, unlike
+ * `@nuxt/module-builder`, which never type-checks.
+ */
+export const NUXT_TYPE_CHECK: TypeCheck = 'strict';
+
 /** The `module.json` file name `@nuxt/module-builder` writes next to the module. */
 export const MODULE_JSON = 'module.json';
 

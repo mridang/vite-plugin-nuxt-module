@@ -96,6 +96,71 @@ describe('emitBundledTypes', () => {
     await expect(emit(root)).rejects.toThrow(TYPE_ERROR_TS2322_PATTERN);
   }, 60_000);
 
+  it.each(['warn', 'off'] as const)(
+    'writes the declarations despite a type error in the sources with typeCheck %s',
+    async (typeCheck) => {
+      const root = await fixture({
+        'package.json': JSON.stringify({ name: 'fx', type: 'module' }),
+        'tsconfig.json': FIXTURE_TSCONFIG,
+        'src/index.ts': 'export const x: number = "s";\n',
+      });
+      await emit(root, [], { typeCheck, warn: () => {} });
+      expect(await output(root, 'dist/index.d.mts')).toContain(
+        'declare const x: number',
+      );
+    },
+    60_000,
+  );
+
+  it.each([
+    ['warn', [expect.stringMatching(TYPE_ERROR_TS2322_PATTERN)]],
+    ['off', []],
+  ] as const)(
+    'reports a type error in the sources with typeCheck %s as %j',
+    async (typeCheck, expected) => {
+      const root = await fixture({
+        'package.json': JSON.stringify({ name: 'fx', type: 'module' }),
+        'tsconfig.json': FIXTURE_TSCONFIG,
+        'src/index.ts': 'export const x: number = "s";\n',
+      });
+      const warned: string[] = [];
+      await emit(root, [], {
+        typeCheck,
+        warn: (message) => {
+          warned.push(message);
+        },
+      });
+      expect(warned).toEqual(expected);
+    },
+    60_000,
+  );
+
+  it('reports a type error of the written declarations with typeCheck warn', async () => {
+    const root = await fixture(
+      {
+        'package.json': JSON.stringify({ name: 'fx', type: 'module' }),
+        'tsconfig.json': FIXTURE_TSCONFIG,
+        'node_modules/dep/package.json': JSON.stringify({
+          name: 'dep',
+          types: './index.d.ts',
+        }),
+        'node_modules/dep/index.d.ts': 'export interface Props { a: number }\n',
+        'src/types.ts': 'export type * from "dep";\n',
+        'src/index.ts':
+          'import type { Props } from "./types";\nexport * from "./types";\nexport type MyProps = Props & { b: string };\nexport const f = (p: MyProps): number => p.a;\n',
+      },
+      { link: ['typescript'] },
+    );
+    const warned: string[] = [];
+    await emit(root, [DEP_PATTERN], {
+      typeCheck: 'warn',
+      warn: (message) => {
+        warned.push(message);
+      },
+    });
+    expect(warned).toEqual([expect.stringMatching(MISSING_NAMESPACE_PATTERN)]);
+  }, 60_000);
+
   it('declares the sources as they are now when it runs again in the same process', async () => {
     const root = await fixture({
       'package.json': JSON.stringify({ name: 'fx', type: 'module' }),

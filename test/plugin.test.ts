@@ -355,6 +355,22 @@ describe('nuxtModule builds', () => {
     );
   }, 60_000);
 
+  it.each(['warn', 'off'] as const)(
+    'builds with its declarations despite a type error with typeCheck %s',
+    async (typeCheck) => {
+      const root = await fixture({
+        ...files,
+        'src/runtime/composables/useOther.ts':
+          'export const useOther = (): number => "s";\n',
+      });
+      await buildFixture(root, { entry, typeCheck });
+      expect(
+        await output(root, 'dist/runtime/composables/useOther.d.ts'),
+      ).toContain('useOther: () => number');
+    },
+    60_000,
+  );
+
   it('writes .d.ts copies of the bundled entries with dts.compatible', async () => {
     const root = await fixture(files);
     await buildFixture(root, { dts: { compatible: true } });
