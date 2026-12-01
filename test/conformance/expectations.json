@@ -1,13 +1,13 @@
 {
   "color-mode": {
-    "strict": false,
-    "built": false,
-    "files": false,
-    "moduleJson": false,
-    "runtime": false,
-    "exports": false,
-    "types": false,
-    "smoke": false
+    "strict": true,
+    "built": true,
+    "files": true,
+    "moduleJson": true,
+    "runtime": true,
+    "exports": true,
+    "types": true,
+    "smoke": true
   },
   "i18n": {
     "strict": false,
@@ -15,7 +15,7 @@
     "files": false,
     "moduleJson": true,
     "runtime": false,
-    "exports": false,
+    "exports": true,
     "types": false,
     "smoke": true
   },
@@ -35,7 +35,7 @@
     "files": false,
     "moduleJson": true,
     "runtime": false,
-    "exports": false,
+    "exports": true,
     "types": false,
     "smoke": true
   },
@@ -115,7 +115,7 @@
     "files": false,
     "moduleJson": true,
     "runtime": false,
-    "exports": false,
+    "exports": true,
     "types": false,
     "smoke": true
   },

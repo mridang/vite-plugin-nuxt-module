@@ -1,10 +1,10 @@
-import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 
-import { RuntimeImporters, SCRIPT_RE } from './runtime-importers.js';
+import { SCRIPT_RE } from './runtime-importers.js';
 import { DECLARATION_RE, SourceFile } from './source-files.js';
 import { SpecifierEdits } from './specifier-edits.js';
-import type { Importer, ScriptLang } from './runtime-importers.js';
+import type { Importer } from './runtime-importers.js';
+import type { ScriptTranspiler } from './script-transpiler.js';
 
 const RELATIVE_SPECIFIER_PATTERN = /^\.\.?\//u;
 const QUERY_OR_HASH_PATTERN = /[?#]/u;
@@ -20,18 +20,24 @@ export interface OutsideSourcesOptions {
 }
 
 /**
- * The script sources outside the runtime directory that the runtime imports, directly or through
- * one another (types included), each mapped to where it is written: its path relative to the
+ * The script sources outside the runtime directory that the runtime loads, directly or through
+ * one another, each mapped to where it is written: its path relative to the
  * source root, with the bundled entries' extension (`src/utils/headers.ts` → `utils/headers.mjs`),
  * what `nuxt-module-build` writes for them. Without them the runtime's import of
- * `../../utils/headers` dangles in the consuming app. Bundled entries are left out (an import of
- * one points at its output), and so is anything that is not a script.
+ * `../../utils/headers` dangles in the consuming app. Only imports the transpiled code keeps are
+ * followed: a source reached through type-only imports is never loaded, so neither is it written,
+ * as `nuxt-module-build` writes none. Bundled entries are left out (an import of one points at its
+ * output), and so is anything that is not a script.
  */
 export class OutsideSources {
   /**
    * @param options - Where the runtime sits among the sources.
+   * @param transpiler - Transpiles a source the way it is written.
    */
-  public constructor(private readonly options: OutsideSourcesOptions) {}
+  public constructor(
+    private readonly options: OutsideSourcesOptions,
+    private readonly transpiler: ScriptTranspiler,
+  ) {}
 
   /**
    * Follows the imports of `importers` out of the runtime directory.
@@ -45,7 +51,7 @@ export class OutsideSources {
   ): Promise<Readonly<Record<string, string>>> {
     const found = await importers.reduce<Promise<ReadonlyMap<string, string>>>(
       async (previous, importer) =>
-        this.visit(importer.file, importer.code, importer.lang, await previous),
+        this.visit(importer.file, importer.code, await previous),
       Promise.resolve(new Map<string, string>()),
     );
     return Object.fromEntries(found);
@@ -55,18 +61,16 @@ export class OutsideSources {
    * Adds what one module imports from outside the runtime, then what those sources import.
    *
    * @param importer - The importing file.
-   * @param code - Its code.
-   * @param lang - The language it is parsed as.
+   * @param code - Its JavaScript.
    * @param outside - The sources found so far.
    * @returns The sources found so far, with these.
    */
   private async visit(
     importer: string,
     code: string,
-    lang: ScriptLang,
     outside: ReadonlyMap<string, string>,
   ): Promise<ReadonlyMap<string, string>> {
-    const specifiers = await OutsideSources.relativeImports(code, lang);
+    const specifiers = await OutsideSources.relativeImports(code);
     const sources = await Promise.all(
       specifiers.map(async (specifier) =>
         new SourceFile(
@@ -83,8 +87,7 @@ export class OutsideSources {
         const next = new Map([...sofar, [source, this.outputOf(source)]]);
         return this.visit(
           source,
-          await readFile(source, 'utf8'),
-          RuntimeImporters.langOf(source),
+          await this.transpiler.transpile(source),
           next,
         );
       },
@@ -129,17 +132,15 @@ export class OutsideSources {
   }
 
   /**
-   * The relative specifiers `code` imports, re-exports or names in a type.
+   * The relative specifiers JavaScript imports or re-exports.
    *
-   * @param code - The code.
-   * @param lang - The language it is parsed as.
+   * @param code - The JavaScript.
    * @returns The specifiers, without a query or hash.
    */
   private static async relativeImports(
     code: string,
-    lang: ScriptLang,
   ): Promise<readonly string[]> {
-    const specifiers = await new SpecifierEdits(code, lang).specifiers();
+    const specifiers = await new SpecifierEdits(code, 'js').specifiers();
     return specifiers
       .filter((specifier) => RELATIVE_SPECIFIER_PATTERN.test(specifier))
       .map(
