@@ -142,6 +142,7 @@ export function nuxtRuntime(options: () => ResolvedOptions): Plugin {
       dts: o.dts,
       tsconfig: o.tsconfig,
       outDir: path.resolve(config.root, config.build.outDir),
+      sourceRoot: path.resolve(o.root, o.sourceRoot),
     });
   });
 }
