@@ -3,6 +3,7 @@ import { rolldown } from 'rolldown';
 import { dts } from 'rolldown-plugin-dts';
 
 import {
+  COMMONJS_EXTENSION,
   CONSUMER_COMPILER_OPTIONS,
   NUXT_TYPE_CHECK,
   SOURCE_ROOT,
@@ -92,15 +93,19 @@ export class BundledDeclarations {
         `declarations: ${sourceErrors.length} type error(s):\n${sourceErrors.join('\n')}`,
       );
     }
-    const bundle = await this.bundle(compilerOptions);
     const written = await o.exts.reduce<Promise<readonly string[]>>(
-      async (previous, extension) => [
-        ...(await previous),
-        ...(await this.write(bundle, extension)),
-      ],
+      async (previous, extension) => {
+        const sofar = await previous;
+        const bundle = await this.bundle(
+          compilerOptions,
+          extension === COMMONJS_EXTENSION,
+        );
+        const files = await this.write(bundle, extension);
+        await bundle.close();
+        return [...sofar, ...files];
+      },
       Promise.resolve([]),
     );
-    await bundle.close();
     const errors =
       typeCheck === 'off'
         ? []
@@ -113,13 +118,19 @@ export class BundledDeclarations {
   }
 
   /**
-   * The declaration bundle of the entries.
+   * The declaration bundle of the entries. The CommonJS declarations (`.d.cts`) are a bundle of
+   * their own: an entry whose only export is its default declares it as `export =`, the
+   * `module.exports` of its CommonJS build. `@nuxt/module-builder` also writes `export =` next to
+   * other exports, which TypeScript rejects (TS2309), so an entry with other exports keeps
+   * `export default`.
    *
    * @param compilerOptions - The compiler options the declarations are emitted under.
+   * @param commonjs - Whether the bundle is the CommonJS declarations'.
    * @returns The bundle, not written yet.
    */
   private async bundle(
     compilerOptions: CompilerOverrides,
+    commonjs: boolean,
   ): Promise<RolldownBuild> {
     const o = this.options;
     return rolldown({
@@ -138,6 +149,7 @@ export class BundledDeclarations {
           sourcemap: o.sourcemap ?? true,
           compilerOptions: { ...CONSUMER_COMPILER_OPTIONS, ...compilerOptions },
           ...(o.eager ? { eager: true } : {}),
+          cjsDefault: commonjs,
           // eslint-disable-next-line unicorn/no-keyword-prefix -- the rolldown-plugin-dts option is named by the library
           newContext: true,
         }),

@@ -55,6 +55,16 @@ export const NUXT_EXTENSIONS: readonly string[] = ['.mjs', '.js'];
 /** Whether the build writes source maps (JS and declarations) when `sourcemap` is not given: `@nuxt/module-builder`'s default. */
 export const NUXT_SOURCEMAP = false;
 
+/**
+ * Whether the bundled entries are also written as CommonJS (`module.cjs`, `module.d.cts`) when
+ * `commonjs` is not given: `@nuxt/module-builder`'s default, which writes them only when its
+ * build config sets `rollup.emitCJS`.
+ */
+export const NUXT_COMMONJS = false;
+
+/** Extension of the CommonJS copy of each bundled entry. */
+export const COMMONJS_EXTENSION = '.cjs';
+
 /** The matchers a Nuxt module's own bundle never inlines: Nuxt provides (or compiles) these in the app. */
 export const NUXT_EXTERNALS: readonly (string | RegExp)[] = [
   /^#/u,

@@ -1,10 +1,11 @@
-import { NODE_TARGET, OUT_DIR } from './defaults.js';
+import { COMMONJS_EXTENSION, NODE_TARGET, OUT_DIR } from './defaults.js';
 import { exists } from './exists.js';
 import { ModuleOutputs } from './module-outputs.js';
 import { Tsconfig } from './tsconfig.js';
 import { WarningPolicy } from './warning-policy.js';
 import type { BuildOutcome } from './build-outcome.js';
 import type { ResolvedOptions } from './resolved-options.js';
+import type { OutputOptions } from 'rolldown';
 import type { UserConfig } from 'vite';
 
 /**
@@ -48,22 +49,49 @@ export class ViteConfig {
         outDir: user.build?.outDir ?? OUT_DIR,
         emptyOutDir: user.build?.emptyOutDir ?? true,
         minify: user.build?.minify ?? false,
-        lib: { entry: { ...o.entry }, formats: ['es'] },
+        lib: {
+          entry: { ...o.entry },
+          ...(o.commonjs ? {} : { formats: ['es' as const] }),
+        },
         rolldownOptions: {
           external: [...o.external],
           preserveEntrySignatures: 'strict',
           cwd: o.root,
-          output: {
-            entryFileNames: (chunk: { name: string }) =>
-              `${chunk.name}${o.extension}`,
-            exports: 'named',
-            topLevelVar: false,
-            chunkFileNames: ModuleOutputs.sharedChunkFileNames(o.extension),
-          },
+          output: o.commonjs
+            ? [
+                ViteConfig.output('es', o.extension, 'named'),
+                ViteConfig.output('cjs', COMMONJS_EXTENSION, 'auto'),
+              ]
+            : ViteConfig.output('es', o.extension, 'named'),
           onLog: policy.onLog,
           onwarn: policy.onwarn,
         },
       },
+    };
+  }
+
+  /**
+   * One output of the bundle: entries named `<name><extension>`, shared chunks in `shared/`. A
+   * Vite SSR build names entries `[name].js` whatever `lib.fileName` says, so the names are set
+   * here. The CommonJS output exports a module with only a default export as `module.exports`,
+   * as `@nuxt/module-builder`'s does.
+   *
+   * @param format - The output format.
+   * @param extension - The extension of its files.
+   * @param exportMode - How its entries export.
+   * @returns The output options.
+   */
+  private static output(
+    format: 'es' | 'cjs',
+    extension: string,
+    exportMode: 'named' | 'auto',
+  ): OutputOptions {
+    return {
+      format,
+      entryFileNames: (chunk: { name: string }) => `${chunk.name}${extension}`,
+      exports: exportMode,
+      topLevelVar: false,
+      chunkFileNames: ModuleOutputs.sharedChunkFileNames(extension),
     };
   }
 }

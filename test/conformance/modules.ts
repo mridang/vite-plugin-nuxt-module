@@ -140,7 +140,7 @@ export const CONFORMANCE_MODULES: readonly ConformanceModule[] = [
       'pnpm run prepack',
     ],
     options:
-      "{ prepare: true, entry: { preview: 'src/preview.ts' }, external: ['untyped', 'bun:sqlite', 'bun:test'], allowWarnings: ['INEFFECTIVE_DYNAMIC_IMPORT'] }",
+      "{ prepare: true, entry: { preview: 'src/preview.ts' }, external: ['untyped', 'bun:sqlite', 'bun:test'], allowWarnings: ['INEFFECTIVE_DYNAMIC_IMPORT'], commonjs: true }",
     devDependencies: ['vue-sfc-transformer@^0.3.6'],
     before: [],
     after: [],
@@ -185,7 +185,7 @@ export const CONFORMANCE_MODULES: readonly ConformanceModule[] = [
     repository: 'nuxt-modules/turnstile',
     tag: 'v1.1.3',
     baseline: ['pnpm run build'],
-    options: "{ external: ['node:url'] }",
+    options: "{ external: ['node:url'], commonjs: true }",
     devDependencies: ['vue-sfc-transformer@^0.3.6'],
     before: ['pnpm run dev:prepare'],
     after: [],
