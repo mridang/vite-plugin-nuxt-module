@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import nodePath from 'node:path';
 import { afterEach, describe, expect, it } from '@jest/globals';
 
-import { PREPARE_OVERRIDES, prepareModule } from '../src/prepare.js';
+import { ModulePreparation, PREPARE_OVERRIDES } from '../src/prepare.js';
 import { isRecord } from '../src/is-record.js';
 
 const INSTALLED_IN_PATTERN = /installed in/u;
@@ -91,13 +91,13 @@ const loaded = async (root: string): Promise<LoadedState> => {
   return state;
 };
 
-describe('prepareModule', () => {
+describe('ModulePreparation.run', () => {
   it("writes the module's .nuxt types", async () => {
     const root = await tree({
       'package.json': '{}',
       ...fakeCli('node_modules/@nuxt/cli', 'own'),
     });
-    await prepareModule(root, 'src/module.ts');
+    await new ModulePreparation(root, 'src/module.ts').run();
     expect(
       await readFile(nodePath.join(root, '.nuxt/tsconfig.json'), 'utf8'),
     ).toBe('{}');
@@ -108,7 +108,7 @@ describe('prepareModule', () => {
       'package.json': '{}',
       ...fakeCli('node_modules/@nuxt/cli', 'own'),
     });
-    await prepareModule(root, 'src/module.ts');
+    await new ModulePreparation(root, 'src/module.ts').run();
     const { command, cwd, overrides } = await loaded(root);
     expect([command, cwd, { ...overrides, modules: null }]).toEqual([
       'prepare',
@@ -122,7 +122,7 @@ describe('prepareModule', () => {
       'package.json': '{}',
       ...fakeCli('node_modules/@nuxt/cli', 'own'),
     });
-    await prepareModule(root, 'src/module.ts');
+    await new ModulePreparation(root, 'src/module.ts').run();
     const { overrides, modules } = await loaded(root);
     expect([overrides.modules[0], modules]).toEqual([
       nodePath.join(root, 'src/module.ts'),
@@ -137,16 +137,16 @@ describe('prepareModule', () => {
       ...fakeCli('node_modules/nuxt/node_modules/@nuxt/cli', "nuxt's"),
       ...fakeCli('node_modules/@nuxt/cli', 'own'),
     });
-    await prepareModule(root, 'src/module.ts');
+    await new ModulePreparation(root, 'src/module.ts').run();
     const state = await loaded(root);
     expect(state.cli).toBe("nuxt's");
   }, 30_000);
 
   it('fails naming what to install without nuxi', async () => {
     const root = await tree({ 'package.json': '{}' });
-    await expect(prepareModule(root, 'src/module.ts')).rejects.toThrow(
-      INSTALLED_IN_PATTERN,
-    );
+    await expect(
+      new ModulePreparation(root, 'src/module.ts').run(),
+    ).rejects.toThrow(INSTALLED_IN_PATTERN);
   });
 
   it("fails with Nuxt's output when the module cannot be loaded", async () => {
@@ -158,8 +158,8 @@ describe('prepareModule', () => {
         '  throw new Error("module setup failed");',
       ),
     });
-    await expect(prepareModule(root, 'src/module.ts')).rejects.toThrow(
-      MODULE_SETUP_FAILED_PATTERN,
-    );
+    await expect(
+      new ModulePreparation(root, 'src/module.ts').run(),
+    ).rejects.toThrow(MODULE_SETUP_FAILED_PATTERN);
   }, 30_000);
 });

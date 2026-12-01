@@ -3,7 +3,7 @@ import path from 'node:path';
 import { parse } from 'vite';
 
 import { exists } from './exists.js';
-import { namesFile } from './package-json.js';
+import { PackageManifest } from './package-json.js';
 
 /** An identifier or string literal naming an export. */
 interface ExportName {
@@ -28,42 +28,6 @@ interface Reexport {
   readonly names: string[];
   readonly star: boolean;
   readonly specifier?: string;
-}
-
-/** The module declaration's exports: every name, and each export statement to re-export. */
-async function scanExports(declaration: string): Promise<{
-  names: Set<string>;
-  reexports: Reexport[];
-}> {
-  const { program } = await parse('module.ts', declaration, { lang: 'ts' });
-  const statements: unknown = program.body;
-  const reexports = (Array.isArray(statements) ? statements : []).flatMap(
-    (node: Statement): Reexport[] => {
-      if (node.type === 'ExportNamedDeclaration') {
-        const id =
-          node.declaration?.id?.name ??
-          node.declaration?.declarations?.[0]?.id?.name;
-        return [
-          ...(id ? [{ names: [id], star: false }] : []),
-          ...(node.specifiers ?? []).map((s) => ({
-            names: [s.exported.name ?? s.exported.value ?? ''],
-            star: false,
-            ...(node.source ? { specifier: node.source.value } : {}),
-          })),
-        ];
-      }
-      if (node.type === 'ExportDefaultDeclaration') {
-        return [{ names: ['default'], star: false }];
-      }
-      if (node.type === 'ExportAllDeclaration' && node.source) {
-        return [{ names: [], star: true, specifier: node.source.value }];
-      }
-      // Other statements add no export name for the scan to record.
-      return [];
-    },
-  );
-  const names = new Set(reexports.flatMap((reexport) => reexport.names));
-  return { names, reexports };
 }
 
 /** Module exports that extend a Nuxt interface, and where that interface is declared. */
@@ -95,43 +59,53 @@ const HOOKS: readonly {
 ];
 
 /**
- * The `types` declaration `@nuxt/module-builder` writes for a module whose declaration is
- * `declaration` and whose entry is `moduleFile` (`./module.mjs`): the module's public types plus
- * `#app` / `@nuxt/schema` hooks and runtime config shims.
+ * The types entry `@nuxt/module-builder` writes next to a module (`types.d.mts`): the module's
+ * public types plus `#app` / `@nuxt/schema` hooks and runtime config shims.
  */
-export async function typesEntry(
-  declaration: string,
-  moduleFile: string,
-): Promise<string> {
-  const { names, reexports } = await scanExports(declaration);
-  const declaresOptions = names.has('ModuleOptions');
-  const hooks = HOOKS.filter((hook) => names.has(hook.name));
-  const schemaImports = declaresOptions ? [] : ['NuxtModule'];
-  const moduleImports = [
-    ...(declaresOptions ? [] : ['default as Module']),
-    ...hooks.map((hook) => hook.name),
-  ];
-  const appShims = hooks.flatMap((hook) =>
-    hook.module === '#app' ? [hook.shim] : [],
-  );
-  const schemaShims = hooks.flatMap((hook) =>
-    hook.module === '#app' ? [] : [hook.shim],
-  );
-  const moduleExports = declaresOptions
-    ? []
-    : [
-        'export type ModuleOptions = typeof Module extends NuxtModule<infer O> ? Partial<O> : Record<string, any>',
-      ];
-  const named = reexports
-    .filter((reexport) => !reexport.star)
-    .map(
-      (reexport) =>
-        `\nexport { ${reexport.names.map((n) => (n === 'default' ? '' : 'type ') + n).join(', ')} } from '${reexport.specifier ?? moduleFile}'`,
+export class TypesEntry {
+  /**
+   * The text of the types entry of a module whose declaration is `declaration` and whose entry
+   * is `moduleFile` (`./module.mjs`).
+   *
+   * @param declaration - The module's declaration.
+   * @param moduleFile - The module's entry, relative to the types entry.
+   * @returns The types entry.
+   */
+  public static async declaration(
+    declaration: string,
+    moduleFile: string,
+  ): Promise<string> {
+    const { names, reexports } = await TypesEntry.scanExports(declaration);
+    const declaresOptions = names.has('ModuleOptions');
+    const hooks = HOOKS.filter((hook) => names.has(hook.name));
+    const schemaImports = declaresOptions ? [] : ['NuxtModule'];
+    const moduleImports = [
+      ...(declaresOptions ? [] : ['default as Module']),
+      ...hooks.map((hook) => hook.name),
+    ];
+    const appShims = hooks.flatMap((hook) =>
+      hook.module === '#app' ? [hook.shim] : [],
     );
-  const stars = reexports
-    .filter((reexport) => reexport.star)
-    .map((reexport) => `\nexport * from '${reexport.specifier ?? moduleFile}'`);
-  const text = `
+    const schemaShims = hooks.flatMap((hook) =>
+      hook.module === '#app' ? [] : [hook.shim],
+    );
+    const moduleExports = declaresOptions
+      ? []
+      : [
+          'export type ModuleOptions = typeof Module extends NuxtModule<infer O> ? Partial<O> : Record<string, any>',
+        ];
+    const named = reexports
+      .filter((reexport) => !reexport.star)
+      .map(
+        (reexport) =>
+          `\nexport { ${reexport.names.map((n) => (n === 'default' ? '' : 'type ') + n).join(', ')} } from '${reexport.specifier ?? moduleFile}'`,
+      );
+    const stars = reexports
+      .filter((reexport) => reexport.star)
+      .map(
+        (reexport) => `\nexport * from '${reexport.specifier ?? moduleFile}'`,
+      );
+    const text = `
   ${schemaImports.length > 0 ? `import type { ${schemaImports.join(', ')} } from '@nuxt/schema'` : ''}
 
 ${moduleImports.length > 0 ? `import type { ${moduleImports.join(', ')} } from '${moduleFile}'` : ''}
@@ -142,27 +116,76 @@ ${moduleExports.length > 0 ? `\n${moduleExports.join('\n')}` : ''}
 ${named.join('')}
 ${stars.join('')}
 `;
-  return `${text.trim().replaceAll(/[\n\r]{3,}/gu, '\n\n')}\n`;
-}
-
-/**
- * Writes `types.d.mts` (`types.d.ts` for a `.js` build) next to the module, when the manifest of the
- * package at `root` names it (see `namesFile`) and the module does not ship its own.
- */
-export async function writeTypesEntry(
-  root: string,
-  outDir: string,
-  extension: string,
-): Promise<void> {
-  const mjs = extension === '.mjs';
-  // Paired with the module's own declaration extension: `module.mjs` → `types.d.mts`, `module.js` → `types.d.ts`.
-  const file = path.join(outDir, mjs ? 'types.d.mts' : 'types.d.ts');
-  if ((await exists(file)) || !(await namesFile(root, file))) {
-    return;
+    return `${text.trim().replaceAll(/[\n\r]{3,}/gu, '\n\n')}\n`;
   }
-  const declaration = await readFile(
-    path.join(outDir, mjs ? 'module.d.mts' : 'module.d.ts'),
-    'utf8',
-  );
-  await writeFile(file, await typesEntry(declaration, `./module${extension}`));
+
+  /**
+   * Writes `types.d.mts` (`types.d.ts` for a `.js` build) next to the module, when the manifest of
+   * the package at `root` names it and the module does not ship its own.
+   *
+   * @param root - The package's directory.
+   * @param outDir - The output directory.
+   * @param extension - The bundled entries' extension.
+   * @returns Nothing once written, or when nothing is written.
+   */
+  public static async write(
+    root: string,
+    outDir: string,
+    extension: string,
+  ): Promise<void> {
+    const mjs = extension === '.mjs';
+    const file = path.join(outDir, mjs ? 'types.d.mts' : 'types.d.ts');
+    const manifest = await PackageManifest.read(root);
+    if ((await exists(file)) || !manifest.names(root, file)) {
+      return;
+    }
+    const declaration = await readFile(
+      path.join(outDir, mjs ? 'module.d.mts' : 'module.d.ts'),
+      'utf8',
+    );
+    await writeFile(
+      file,
+      await TypesEntry.declaration(declaration, `./module${extension}`),
+    );
+  }
+
+  /**
+   * The module declaration's exports: every name, and each export statement to re-export.
+   *
+   * @param declaration - The module's declaration.
+   * @returns The names and the re-exports.
+   */
+  private static async scanExports(declaration: string): Promise<{
+    names: Set<string>;
+    reexports: Reexport[];
+  }> {
+    const { program } = await parse('module.ts', declaration, { lang: 'ts' });
+    const statements: unknown = program.body;
+    const reexports = (Array.isArray(statements) ? statements : []).flatMap(
+      (node: Statement): Reexport[] => {
+        if (node.type === 'ExportNamedDeclaration') {
+          const id =
+            node.declaration?.id?.name ??
+            node.declaration?.declarations?.[0]?.id?.name;
+          return [
+            ...(id ? [{ names: [id], star: false }] : []),
+            ...(node.specifiers ?? []).map((s) => ({
+              names: [s.exported.name ?? s.exported.value ?? ''],
+              star: false,
+              ...(node.source ? { specifier: node.source.value } : {}),
+            })),
+          ];
+        }
+        if (node.type === 'ExportDefaultDeclaration') {
+          return [{ names: ['default'], star: false }];
+        }
+        if (node.type === 'ExportAllDeclaration' && node.source) {
+          return [{ names: [], star: true, specifier: node.source.value }];
+        }
+        return [];
+      },
+    );
+    const names = new Set(reexports.flatMap((reexport) => reexport.names));
+    return { names, reexports };
+  }
 }

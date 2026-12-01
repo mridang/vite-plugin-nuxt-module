@@ -1,22 +1,20 @@
-import { mkdir, readdir, writeFile } from 'node:fs/promises';
+import { readdir } from 'node:fs/promises';
 import nodePath from 'node:path';
 import { describe, expect, it } from '@jest/globals';
 
-import {
-  buildRuntime,
-  declarationRuntimeExternals,
-  renderRuntimeSpecifiers,
-  runtimeFiles,
-  runtimeImportTypes,
-} from '../src/runtime.js';
+import { RuntimeBuild } from '../src/runtime-build.js';
 import {
   buildFixture,
   FIXTURE_TSCONFIG,
   fixture,
   output,
-  withTools,
 } from './utils/fixture.js';
 import { pathExists } from './utils/fs.js';
+import { moduleRoot } from './utils/module-root.js';
+import type { RuntimeOptions } from '../src/runtime-build.js';
+
+const buildRuntime = async (options: RuntimeOptions): Promise<void> =>
+  new RuntimeBuild(options).write();
 
 const RUNTIME_X_IMPORT_PATTERN = /from ["']\.\.\/runtime\/x\.js["']/u;
 const COUNT_STATEMENT_PATTERN = /^[ \t]*count;$/mu;
@@ -25,44 +23,7 @@ const OUTSIDE_SOURCE_ROOT_PATTERN = /outside the source root/u;
 const CANNOT_EMIT_DECLARATIONS_PATTERN =
   /cannot emit declarations for the runtime/u;
 
-/** A module root with `files` under it and a fake Sass that wraps the source in a comment. */
-async function moduleRoot(files: Record<string, string>): Promise<string> {
-  const root = await withTools({ name: 'mod', type: 'module' }, {});
-  const sass = nodePath.join(root, 'node_modules/sass');
-  await mkdir(sass, { recursive: true });
-  await writeFile(
-    nodePath.join(sass, 'package.json'),
-    JSON.stringify({ name: 'sass', type: 'module', exports: './index.js' }),
-  );
-  await writeFile(
-    nodePath.join(sass, 'index.js'),
-    // eslint-disable-next-line no-template-curly-in-string -- source text of a fixture module, not a template of this file
-    'import { readFileSync } from "node:fs";\nexport const compile = (file) => ({ css: `/* compiled */ ${readFileSync(file, "utf8")}` });\nexport const compileString = () => ({ css: "" });\n',
-  );
-  for (const [name, text] of Object.entries(files)) {
-    await mkdir(nodePath.join(root, name, '..'), { recursive: true });
-    await writeFile(nodePath.join(root, name), text);
-  }
-  await writeFile(nodePath.join(root, 'tsconfig.json'), '{}');
-  return root;
-}
-
-describe('runtimeFiles', () => {
-  it('leaves out tests, stories and the excluded globs', async () => {
-    const root = await moduleRoot({
-      'src/runtime/a.ts': '',
-      'src/runtime/a.test.ts': '',
-      'src/runtime/b.stories.ts': '',
-      'src/runtime/__tests__/c.ts': '',
-      'src/runtime/fixtures/d.ts': '',
-    });
-    expect(
-      await runtimeFiles(nodePath.join(root, 'src/runtime'), ['fixtures/**']),
-    ).toEqual(['a.ts']);
-  });
-});
-
-describe('buildRuntime', () => {
+describe('RuntimeBuild.write', () => {
   const build = async (root: string) =>
     buildRuntime({
       root,
@@ -108,73 +69,6 @@ describe('buildRuntime', () => {
     await build(root);
     expect(await output(root, 'dist/runtime/types.d.ts')).toBe(
       'export interface A {}',
-    );
-  });
-});
-
-describe('declarationRuntimeExternals', () => {
-  const resolveId = async (root: string, id: string) =>
-    declarationRuntimeExternals(nodePath.join(root, 'src/runtime')).resolveId(
-      id,
-      nodePath.join(root, 'src/index.ts'),
-    );
-
-  it.each([['./runtime/composables/use'], ['./runtime/composables/use.js']])(
-    'imports the runtime file %s is written for instead of inlining its types',
-    async (id) => {
-      const root = await moduleRoot({
-        'src/runtime/composables/use.ts': '',
-        'src/index.ts': '',
-      });
-      expect(await resolveId(root, id)).toEqual({
-        id: 'nuxt-module-runtime:composables/use.js',
-        external: true,
-      });
-    },
-  );
-
-  it('keeps a package import external', async () => {
-    expect(await resolveId(await moduleRoot({}), 'h3')).toEqual({
-      id: 'h3',
-      external: true,
-    });
-  });
-});
-
-describe('renderRuntimeSpecifiers', () => {
-  it.each([
-    ['index.mjs', './runtime/x.js'],
-    ['utils/headers.mjs', '../runtime/x.js'],
-    ['shared/a.b.mjs', '../runtime/x.js'],
-  ])('imports a runtime file from %s as %s', async (fileName, expected) => {
-    const view = await renderRuntimeSpecifiers(
-      'import { x } from "nuxt-module-runtime:x.js";',
-      fileName,
-    );
-    expect(view?.code).toBe(`import { x } from "${expected}";`);
-  });
-
-  it('leaves a chunk without runtime imports alone', async () => {
-    expect(
-      await renderRuntimeSpecifiers(
-        'import { x } from "./x.mjs";',
-        'index.mjs',
-      ),
-    ).toBeNull();
-  });
-});
-
-describe('runtimeImportTypes', () => {
-  it("names the runtime file of an inferred import type, whatever the declaring file's directory", async () => {
-    const root = await moduleRoot({ 'src/runtime/x.ts': '' });
-    expect(
-      await runtimeImportTypes(
-        'export declare const a: () => import("../runtime/x").X;',
-        nodePath.join(root, 'src/deep/a.d.ts'),
-        nodePath.join(root, 'src/runtime'),
-      ),
-    ).toBe(
-      'export declare const a: () => import("nuxt-module-runtime:x.js").X;',
     );
   });
 });

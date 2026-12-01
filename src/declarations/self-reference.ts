@@ -1,143 +1,176 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 
-import { posixPath } from '../entries.js';
 import { exists } from '../exists.js';
-import { escapeRegExp } from '../externals.js';
-import { readPackageJson } from '../package-json.js';
-import { packageTypeScript } from '../resolve.js';
-import { absolutePaths, parsedTsconfig } from '../tsconfig.js';
-import { walk } from '../walk.js';
 import { isRecord } from '../is-record.js';
+import { Matchers } from '../matchers.js';
+import { PackageManifest } from '../package-json.js';
+import { posixPath } from '../posix-path.js';
+import { PackageResolver } from '../resolve.js';
+import { Tsconfig } from '../tsconfig.js';
+import { walk } from '../walk.js';
 
 const DECLARATION_FILE_PATTERN = /\.d\.[cm]?ts$/u;
 
-/** What {@link selfReferenceOptions} adds to the declaration step's options. */
+/** Source extensions a declaration file can be generated from. */
+const SOURCE_EXTENSIONS: readonly string[] = ['.ts', '.tsx', '.mts', '.cts'];
+
+/** What {@link SelfReference.options} adds to the declaration step's options. */
 export interface SelfReferenceOptions {
   readonly compilerOptions?: { readonly paths: Record<string, string[]> };
   readonly aliasesExclude?: RegExp[];
 }
 
-/** Source extensions a declaration file can be generated from. */
-const SOURCE_EXTENSIONS = ['.ts', '.tsx', '.mts', '.cts'];
-
-/** The `types` target of an exports-map entry: a `.d.ts` string, or the first `types` condition found. */
-export function typesTarget(entry: unknown): string | undefined {
-  if (typeof entry === 'string') {
-    return DECLARATION_FILE_PATTERN.test(entry) ? entry : undefined;
-  }
-  if (!isRecord(entry)) {
-    return undefined;
-  }
-  if (typeof entry.types === 'string') {
-    return entry.types;
-  }
-  return Object.values(entry)
-    .values()
-    .map((nested) => typesTarget(nested))
-    .find(Boolean);
-}
-
-/** Whether a source file under `entryRoot` names package `name` (`"name"` or `"name/…"`). */
-async function importsItself(
-  entryRoot: string,
-  name: string,
-): Promise<boolean> {
-  if (!(await exists(entryRoot))) {
-    return false;
-  }
-  const files = await walk(entryRoot);
-  const texts = await Promise.all(
-    files.map(async (file) => readFile(path.join(entryRoot, file), 'utf8')),
-  );
-  return texts.some(
-    (text) =>
-      text.includes(`"${name}"`) ||
-      text.includes(`"${name}/`) ||
-      text.includes(`'${name}`),
-  );
-}
-
 /**
- * The declaration step pins TypeScript's `outDir` to the package root, so a package importing its
- * own name (`import config from "next-intl/config"`) no longer maps the exports' `types` target back
- * to the source. This maps each self-reference to its source file instead, and keeps the specifier
- * bare in the output: `paths` for every `exports` subpath whose `types` target lies in `dtsOutDir`,
- * pointing at the source file it is generated from (merged over the `paths` the tsconfig compiles
- * with, made absolute): the entry of that name (`entries`, output name to source file), else the
- * file at the same path under `entryRoot`. Empty when no source imports the package's own name.
+ * A package's imports of its own name (`import config from "next-intl/config"`). The declaration
+ * step pins TypeScript's `outDir` to the package root, so such an import no longer maps the
+ * exports' `types` target back to the source: this maps each self-reference to its source file,
+ * and keeps the specifier bare in the output.
  */
-export async function selfReferenceOptions(
-  root: string,
-  dtsOutDir: string,
-  entryRoot: string,
-  tsconfig: string,
-  entries: Readonly<Record<string, string>> = {},
-): Promise<SelfReferenceOptions> {
-  const pkg = await readPackageJson(root);
-  const exportsField = pkg.exports;
-  if (!pkg.name || !isRecord(exportsField)) {
-    return {};
+export class SelfReference {
+  /**
+   * @param root - The package's directory.
+   * @param dtsOutDir - Where the declarations are written.
+   * @param entryRoot - The directory holding the sources.
+   * @param tsconfig - The tsconfig the declarations are emitted with.
+   * @param entries - Each bundled entry's source file, by output name.
+   */
+  public constructor(
+    private readonly root: string,
+    private readonly dtsOutDir: string,
+    private readonly entryRoot: string,
+    private readonly tsconfig: string,
+    private readonly entries: Readonly<Record<string, string>> = {},
+  ) {}
+
+  /**
+   * The `types` target of an exports-map entry: a `.d.ts` string, or the first `types` condition.
+   *
+   * @param entry - The entry.
+   * @returns The target, when it names one.
+   */
+  public static typesTarget(entry: unknown): string | undefined {
+    if (typeof entry === 'string') {
+      return DECLARATION_FILE_PATTERN.test(entry) ? entry : undefined;
+    }
+    if (!isRecord(entry)) {
+      return undefined;
+    }
+    if (typeof entry.types === 'string') {
+      return entry.types;
+    }
+    return Object.values(entry)
+      .values()
+      .map((nested) => SelfReference.typesTarget(nested))
+      .find(Boolean);
   }
-  if (!(await importsItself(entryRoot, pkg.name))) {
-    return {};
+
+  /**
+   * `paths` for every `exports` subpath whose `types` target lies in the declaration output,
+   * pointing at the source file it is generated from (the entry of that name, else the file at the
+   * same path under the source root), merged over the tsconfig's own `paths` made absolute.
+   *
+   * @returns The options, empty when no source imports the package's own name.
+   */
+  public async options(): Promise<SelfReferenceOptions> {
+    const manifest = await PackageManifest.read(this.root);
+    const name = manifest.name;
+    const exportsField = manifest.exports;
+    if (!name || !isRecord(exportsField) || !(await this.importsItself(name))) {
+      return {};
+    }
+    const map = Object.keys(exportsField).some((key) => key.startsWith('.'))
+      ? exportsField
+      : { '.': exportsField };
+    const found = await Promise.all(
+      Object.entries(map).map(async ([subpath, target]) =>
+        this.mapping(subpath, target),
+      ),
+    );
+    const paths = Object.fromEntries(
+      found.flatMap((entry): [string, string[]][] =>
+        entry
+          ? [
+              [
+                entry.subpath === '.'
+                  ? name
+                  : `${name}${entry.subpath.slice(1)}`,
+                [entry.source],
+              ],
+            ]
+          : [],
+      ),
+    );
+    if (Object.keys(paths).length === 0) {
+      return {};
+    }
+    const tsconfig = new Tsconfig(this.tsconfig);
+    const own = (await exists(this.tsconfig))
+      ? tsconfig.absolutePaths(
+          tsconfig.parse(await new PackageResolver(this.root).typescript())
+            .options,
+        )
+      : {};
+    return {
+      compilerOptions: { paths: { ...own, ...paths } },
+      aliasesExclude: Object.keys(paths).map(
+        (key) => new RegExp(`^${Matchers.escape(key)}$`, 'u'),
+      ),
+    };
   }
-  const map = Object.keys(exportsField).some((k) => k.startsWith('.'))
-    ? exportsField
-    : { '.': exportsField };
-  const found = await Promise.all(
-    Object.entries(map).map(
-      async ([sub, target]): Promise<readonly [string, string] | undefined> => {
-        const types = typesTarget(target);
-        const relativeTypes = types
-          ? path.relative(dtsOutDir, path.resolve(root, types))
-          : '..';
-        if (!types || sub.includes('*') || relativeTypes.startsWith('..')) {
-          return undefined;
-        }
-        const name = posixPath(
-          relativeTypes.replace(DECLARATION_FILE_PATTERN, ''),
-        );
-        const base = path.resolve(entryRoot, name);
-        const candidates = SOURCE_EXTENSIONS.map(
-          (extension) => base + extension,
-        );
-        const present = await Promise.all(
-          candidates.map(async (f) => exists(f)),
-        );
-        const source =
-          entries[name] ?? candidates.find((_, index) => present[index]);
-        return source ? ([sub, source] as const) : undefined;
-      },
-    ),
-  );
-  const packageName = pkg.name;
-  const paths = Object.fromEntries(
-    found.flatMap((entry): [string, string[]][] => {
-      if (!entry) {
-        return [];
-      }
-      const [sub, source] = entry;
-      return [
-        [sub === '.' ? packageName : `${packageName}${sub.slice(1)}`, [source]],
-      ];
-    }),
-  );
-  if (Object.keys(paths).length === 0) {
-    return {};
+
+  /**
+   * The source file one `exports` subpath's types are generated from.
+   *
+   * @param subpath - The subpath.
+   * @param target - Its exports-map value.
+   * @returns The subpath and its source, when its types are written by this build.
+   */
+  private async mapping(
+    subpath: string,
+    target: unknown,
+  ): Promise<
+    { readonly subpath: string; readonly source: string } | undefined
+  > {
+    const types = SelfReference.typesTarget(target);
+    const relativeTypes = types
+      ? path.relative(this.dtsOutDir, path.resolve(this.root, types))
+      : '..';
+    if (!types || subpath.includes('*') || relativeTypes.startsWith('..')) {
+      return undefined;
+    }
+    const name = posixPath(relativeTypes.replace(DECLARATION_FILE_PATTERN, ''));
+    const base = path.resolve(this.entryRoot, name);
+    const candidates = SOURCE_EXTENSIONS.map((extension) => base + extension);
+    const present = await Promise.all(
+      candidates.map(async (file) => exists(file)),
+    );
+    const source =
+      this.entries[name] ?? candidates.find((_, index) => present[index]);
+    return source ? { subpath, source } : undefined;
   }
-  // `compilerOptions` replaces the tsconfig's `paths` wholesale: carry those over, made absolute.
-  const names = Object.keys(paths).map(
-    (n) => new RegExp(`^${escapeRegExp(n)}$`, 'u'),
-  );
-  const own = (await exists(tsconfig))
-    ? absolutePaths(
-        parsedTsconfig(await packageTypeScript(root), tsconfig).options,
-        tsconfig,
-      )
-    : {};
-  return {
-    compilerOptions: { paths: { ...own, ...paths } },
-    aliasesExclude: names,
-  };
+
+  /**
+   * Whether a source file under the source root names package `name` (`"name"` or `"name/…"`).
+   *
+   * @param name - The package's name.
+   * @returns Whether one does.
+   */
+  private async importsItself(name: string): Promise<boolean> {
+    if (!(await exists(this.entryRoot))) {
+      return false;
+    }
+    const files = await walk(this.entryRoot);
+    const texts = await Promise.all(
+      files.map(async (file) =>
+        readFile(path.join(this.entryRoot, file), 'utf8'),
+      ),
+    );
+    return texts.some(
+      (text) =>
+        text.includes(`"${name}"`) ||
+        text.includes(`"${name}/`) ||
+        text.includes(`'${name}`),
+    );
+  }
 }

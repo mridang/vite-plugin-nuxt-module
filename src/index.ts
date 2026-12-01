@@ -15,6 +15,6 @@ export {
 } from './defaults.js';
 export type { TypeCheck } from './defaults.js';
 export type { EntryOption } from './entries.js';
-export type { Matcher } from './externals.js';
+export type { Matcher } from './matchers.js';
 export type { NuxtModuleOptions } from './options.js';
 export { nuxtModule, nuxtModule as default } from './plugin.js';

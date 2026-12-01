@@ -168,47 +168,51 @@ every consumer.
 
 ## How the build runs
 
-`nuxtModule()` returns seven Vite plugins. They apply to `vite build` only.
+`nuxtModule()` returns seven Vite plugins, built by one `NuxtModuleBuild` (`src/plugin.ts`) that shares
+the resolved options between them. They apply to `vite build` only.
 
-1. **`nuxt-module:warnings`** records every warning Vite logs and fails the build on it, once the
-   config has resolved and again once the bundle is written. It also carries the build's outcome,
-   which the steps below read so that a failed build leaves nothing behind.
+1. **`nuxt-module:warnings`** (`LoggedWarnings`) records every warning Vite logs and fails the build on
+   it, once the config has resolved and again once the bundle is written. It also carries the build's
+   `BuildOutcome`, which the steps below read so that a failed build leaves nothing behind.
 2. **`nuxt-module:config`** (`enforce: "pre"`) resolves the options against the project's Vite config
-   (`resolveOptions`, in `src/options.ts`), runs `nuxi prepare` when asked, checks the tsconfig chain,
-   and returns the Vite config (`buildConfig`, in `src/plugin.ts`): an SSR build with the module and
-   the extra entries as library entries, ES output named `<name><extension>`, shared chunks in
-   `shared/`, and the externals.
-3. **`nuxt-module:runtime-externals`** turns an import of a runtime file into an external with a
-   stand-in specifier, and renders it relative to the importing chunk once the chunk is written
-   (Rolldown writes a relative external relative to the entries' common directory, not to the chunk).
-4. **`nuxt-module:implicit-dependencies`** warns for each package inlined into the bundle that the
-   module does not depend on.
-5. **`nuxt-module:no-build-paths`** fails the build when an emitted file names the build machine's
-   path.
-6. **`nuxt-module:runtime`** writes `runtime/` after the bundle (`src/runtime.ts`): each file is
-   transpiled, rewritten (`src/specifiers.ts`) or copied, then its declarations are emitted
-   (`src/runtime-declarations.ts`).
-7. **`nuxt-module:outputs`** writes the bundled declarations (`src/declarations/bundle.ts`, with
-   `rolldown-plugin-dts`), `module.json` (`src/module-json.ts`) and `types.d.mts`
-   (`src/types-entry.ts`).
+   (`OptionsResolver`), runs `nuxi prepare` when asked (`ModulePreparation`), checks the tsconfig chain
+   (`TsconfigChain`), and returns the Vite config (`ViteConfig`): an SSR build with the module and the
+   extra entries as library entries, ES output named `<name><extension>`, shared chunks in `shared/`,
+   and the externals (`ModuleExternals`), with warnings as errors (`WarningPolicy`).
+3. **`nuxt-module:runtime-externals`** (`RuntimeExternals`) turns an import of a runtime file into an
+   external with a stand-in specifier, and renders it relative to the importing chunk once the chunk is
+   written (`RuntimeSpecifiers`).
+4. **`nuxt-module:implicit-dependencies`** (`ImplicitDependencies`) warns for each package inlined into
+   the bundle that the module does not depend on.
+5. **`nuxt-module:no-build-paths`** (`BuildPathGuard`) fails the build when an emitted file names the
+   build machine's path.
+6. **`nuxt-module:runtime`** writes `runtime/` after the bundle (`RuntimeBuild`): each file is
+   transpiled (`ScriptTranspiler`), rewritten (`SpecifierRewriter`), compiled (`SassCompiler`,
+   `SfcTransformer`) or copied, the sources it imports from outside it are written next to the entries
+   (`OutsideSources`), then its declarations are emitted (`RuntimeDeclarations`).
+7. **`nuxt-module:outputs`** writes the bundled declarations (`BundledDeclarations`, with
+   `rolldown-plugin-dts`), `module.json` (`ModuleJson`) and `types.d.mts` (`TypesEntry`).
 
-Steps 6 and 7 run in `closeBundle`, in plugin order, and only when the build succeeded.
+Steps 6 and 7 run in `closeBundle` (`AfterBuildStep`), in plugin order, and only when the build
+succeeded.
 
 ### Where the code is
 
-| Path                                                                    | Concern                                                                          |
-| ----------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
-| `src/defaults.ts`                                                       | Every default, as a named constant                                               |
-| `src/options.ts`                                                        | The options, their validation and defaults                                       |
-| `src/plugin.ts`                                                         | `nuxtModule()` and the Vite config it adds                                       |
-| `src/externals.ts`                                                      | What stays external, and `NUXT_EXTERNALS`                                        |
-| `src/warnings.ts`                                                       | The warnings-as-errors policy and the steps that run after the bundle            |
-| `src/nuxt-tsconfig.ts`                                                  | The tsconfig chain, and the message when `.nuxt/tsconfig.json` is missing        |
-| `src/prepare.ts`                                                        | `nuxi prepare` in a child process                                                |
-| `src/runtime*.ts`, `src/specifiers.ts`, `src/vue-sfc.ts`, `src/sass.ts` | The per-file runtime                                                             |
-| `src/declarations/`                                                     | Bundling the declarations, and checking the sources and the written declarations |
-| `src/outputs.ts`                                                        | The steps after the bundle                                                       |
-| `src/resolve.ts`                                                        | Loading tools (TypeScript, Sass, `vue-tsc`) from the module being built          |
+Every concern is a class in a file of its own under `src/`, named after it.
+
+| Path                                                                                                                    | Concern                                                                                       |
+| ----------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| `src/defaults.ts`                                                                                                       | Every default, as a named constant                                                            |
+| `src/options.ts`, `src/resolved-options.ts`                                                                             | The options, their validation and defaults                                                    |
+| `src/plugin.ts`, `src/vite-config.ts`                                                                                   | `nuxtModule()` and the Vite config it adds                                                    |
+| `src/externals.ts`, `src/matchers.ts`, `src/entries.ts`                                                                 | What stays external, and the bundled entries                                                  |
+| `src/build-outcome.ts`, `src/warning-policy.ts`, `src/logged-warnings.ts`, `src/after-build.ts`                         | The warnings-as-errors policy and the steps that run after the bundle                         |
+| `src/tsconfig.ts`, `src/nuxt-tsconfig.ts`                                                                               | The tsconfig, its chain, and the message when `.nuxt/tsconfig.json` is missing                |
+| `src/prepare.ts`                                                                                                        | `nuxi prepare` in a child process                                                             |
+| `src/runtime-*.ts`, `src/specifier-*.ts`, `src/source-files.ts`, `src/vue-sfc.ts`, `src/sfc-snippets.ts`, `src/sass.ts` | The per-file runtime                                                                          |
+| `src/declarations/`, `src/declaration-emit.ts`, `src/hoisted-types.ts`                                                  | Bundling and emitting declarations, and the type checks                                       |
+| `src/module-outputs.ts`, `src/module-json.ts`, `src/types-entry.ts`                                                     | The steps after the bundle                                                                    |
+| `src/resolve.ts`, `src/exports-map.ts`, `src/package-json.ts`                                                           | Reading manifests and loading tools (TypeScript, Sass, `vue-tsc`) from the module being built |
 
 ## Conformance
 

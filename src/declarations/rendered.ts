@@ -7,134 +7,140 @@ import type { RolldownPlugin } from 'rolldown';
 const DECLARATION_FILE_PATTERN = /\.d\.[cm]?ts$/u;
 const SCRIPT_FILE_PATTERN = /\.[cm]?tsx?$/u;
 
-/** The parser language of a declaration-step module: `.d.ts` files, `.tsx`, else TypeScript. */
-function languageOf(id: string): 'dts' | 'tsx' | 'ts' {
-  if (DECLARATION_FILE_PATTERN.test(id)) {
-    return 'dts';
-  }
-  return id.endsWith('.tsx') ? 'tsx' : 'ts';
-}
-
 /** How a module re-exports packages wholesale: `export type * from "x"` (type) or `export * from "x"` (value). */
 export interface StarReExports {
   readonly typeOnly: readonly string[];
   readonly value: readonly string[];
 }
 
-/** The bare (package) specifiers `code` re-exports wholesale (`export * from "pkg"`), by kind. */
-export function starReExports(code: string, id: string): StarReExports {
-  try {
-    const stars = parseAst(
-      code,
-      { lang: languageOf(id), sourceType: 'module' },
-      id,
-    ).body.flatMap((node) => {
-      if (node.type === 'ExportAllDeclaration' && !node.exported) {
-        const source = node.source.value;
-        if (!source.startsWith('.') && !source.startsWith('/')) {
-          return [{ source, isType: node.exportKind === 'type' }];
-        }
-      }
-      return [];
-    });
-    return {
-      typeOnly: stars
-        .values()
-        .filter((star) => star.isType)
-        .map((star) => star.source)
-        .toArray(),
-      value: stars
-        .values()
-        .filter((star) => !star.isType)
-        .map((star) => star.source)
-        .toArray(),
-    };
-  } catch {
-    return { typeOnly: [], value: [] };
-  }
-}
-
-/**
- * `code` (a rendered declaration chunk) with `type` given back to each `export * from "<pkg>"` of
- * `typeOnly`, and an empty `export {}` added when it has no module syntax at all, which would
- * make every declaration in it global. `null` when nothing changes.
- */
-export function finishedDeclaration(
-  code: string,
-  typeOnly: ReadonlySet<string>,
-): { code: string; map: string } | null {
-  const { body } = parseAst(code, { lang: 'dts', sourceType: 'module' });
-  const s = new RolldownMagicString(code);
-  // eslint-disable-next-line functional/no-loop-statements -- each edit is applied to the magic string for its side effect
-  for (const node of body) {
-    if (
-      node.type === 'ExportAllDeclaration' &&
-      !node.exported &&
-      node.exportKind !== 'type' &&
-      typeOnly.has(node.source.value)
-    ) {
-      s.appendLeft(node.start + 'export'.length, ' type');
-    }
-  }
-  const moduleSyntax = body.some(
-    (node) =>
-      node.type.startsWith('Export') || node.type === 'ImportDeclaration',
-  );
-  if (!moduleSyntax) {
-    s.append('\nexport {};\n');
-  }
-  if (!s.hasChanged()) {
-    return null;
-  }
-  return { code: s.toString(), map: s.generateMap({ hires: true }).toString() };
+/** A rendered chunk and its source map. */
+interface Finished {
+  readonly code: string;
+  readonly map: string;
 }
 
 /**
  * Finishes the declaration chunks rolldown-plugin-dts renders. It flattens a type-only star
- * re-export of a package below the entry (`types.ts`: `export type * from "pkg"`, re-exported by
- * the entry's `export * from "./types"`) into a value one, so the published types claim the
- * package's runtime values as the entry's own; it keeps the modifier only on the entry module's own
- * re-exports. Each such package that no module re-exports as values gets its `type` back here (a
- * package re-exported both ways stays a value re-export). And a chunk with no module syntax gets
- * `export {}`, as `tsc` writes it.
+ * re-export of a package below the entry into a value one, so the published types would claim
+ * the package's runtime values as the entry's own: each such package that no module re-exports as
+ * values gets its `type` back here. And a chunk with no module syntax gets `export {}`, as `tsc`
+ * writes it, or every declaration in it would be global.
  */
-export function finishedDeclarations(): RolldownPlugin {
-  const typeOnly = new Set<string>();
-  const value = new Set<string>();
-  return {
-    name: `${PLUGIN_PREFIX}:dts-finish`,
-    buildStart() {
-      // eslint-disable-next-line functional/immutable-data -- the plugin's state is reset for each build
-      typeOnly.clear();
-      // eslint-disable-next-line functional/immutable-data -- the plugin's state is reset for each build
-      value.clear();
-    },
-    transform: {
-      order: 'pre',
-      filter: { id: SCRIPT_FILE_PATTERN },
-      handler(code, id) {
-        const found = starReExports(code, id);
-        // eslint-disable-next-line functional/no-loop-statements -- records each module's re-exports in the plugin's state
-        for (const source of found.typeOnly) {
-          // eslint-disable-next-line functional/immutable-data -- the plugin's state is built up across modules
-          typeOnly.add(source);
+export class DeclarationFinisher {
+  /** The packages some module re-exports wholesale as types only. */
+  #typeOnly: ReadonlySet<string> = new Set<string>();
+
+  /** The packages some module re-exports wholesale as values. */
+  #value: ReadonlySet<string> = new Set<string>();
+
+  /**
+   * The bare (package) specifiers `code` re-exports wholesale (`export * from "pkg"`), by kind.
+   *
+   * @param code - A module's code.
+   * @param id - Its id, which decides the language it is parsed as.
+   * @returns The specifiers, by kind; none when it does not parse.
+   */
+  public static starReExports(code: string, id: string): StarReExports {
+    const tsx = id.endsWith('.tsx') ? 'tsx' : 'ts';
+    const lang = DECLARATION_FILE_PATTERN.test(id) ? 'dts' : tsx;
+    try {
+      const stars = parseAst(
+        code,
+        { lang, sourceType: 'module' },
+        id,
+      ).body.flatMap((node) => {
+        if (node.type !== 'ExportAllDeclaration' || node.exported) {
+          return [];
         }
-        // eslint-disable-next-line functional/no-loop-statements -- records each module's re-exports in the plugin's state
-        for (const source of found.value) {
-          // eslint-disable-next-line functional/immutable-data -- the plugin's state is built up across modules
-          value.add(source);
-        }
-        return null;
+        const source = node.source.value;
+        return source.startsWith('.') || source.startsWith('/')
+          ? []
+          : [{ source, isType: node.exportKind === 'type' }];
+      });
+      return {
+        typeOnly: stars
+          .filter((star) => star.isType)
+          .map((star) => star.source),
+        value: stars.filter((star) => !star.isType).map((star) => star.source),
+      };
+    } catch {
+      return { typeOnly: [], value: [] };
+    }
+  }
+
+  /**
+   * `code` (a rendered declaration chunk) with `type` given back to each `export * from "<pkg>"`
+   * of `typeOnly`, and `export {}` added when it has no module syntax at all.
+   *
+   * @param code - The chunk's code.
+   * @param typeOnly - The packages re-exported as types only.
+   * @returns The finished chunk, or `null` when nothing changes.
+   */
+  public static finish(
+    code: string,
+    typeOnly: ReadonlySet<string>,
+  ): Finished | null {
+    const { body } = parseAst(code, { lang: 'dts', sourceType: 'module' });
+    const valueStars = body.flatMap((node) =>
+      node.type === 'ExportAllDeclaration' &&
+      !node.exported &&
+      node.exportKind !== 'type'
+        ? [node]
+        : [],
+    );
+    const magic = valueStars
+      .filter((node) => typeOnly.has(node.source.value))
+      .reduce(
+        (edited, node) =>
+          edited.appendLeft(node.start + 'export'.length, ' type'),
+        new RolldownMagicString(code),
+      );
+    const moduleSyntax = body.some(
+      (node) =>
+        node.type.startsWith('Export') || node.type === 'ImportDeclaration',
+    );
+    const finished = moduleSyntax ? magic : magic.append('\nexport {};\n');
+    if (!finished.hasChanged()) {
+      return null;
+    }
+    return {
+      code: finished.toString(),
+      map: finished.generateMap({ hires: true }).toString(),
+    };
+  }
+
+  /**
+   * The Rolldown plugin that records each module's star re-exports and finishes every chunk.
+   *
+   * @returns The plugin.
+   */
+  public plugin(): RolldownPlugin {
+    return {
+      name: `${PLUGIN_PREFIX}:dts-finish`,
+      buildStart: () => {
+        this.#typeOnly = new Set<string>();
+        this.#value = new Set<string>();
       },
-    },
-    renderChunk: {
-      order: 'post',
-      handler(code) {
-        return finishedDeclaration(
-          code,
-          new Set([...typeOnly].filter((source) => !value.has(source))),
-        );
+      transform: {
+        order: 'pre',
+        filter: { id: SCRIPT_FILE_PATTERN },
+        handler: (code, id) => {
+          const found = DeclarationFinisher.starReExports(code, id);
+          this.#typeOnly = new Set([...this.#typeOnly, ...found.typeOnly]);
+          this.#value = new Set([...this.#value, ...found.value]);
+          return null;
+        },
       },
-    },
-  };
+      renderChunk: {
+        order: 'post',
+        handler: (code) =>
+          DeclarationFinisher.finish(
+            code,
+            new Set(
+              [...this.#typeOnly].filter((source) => !this.#value.has(source)),
+            ),
+          ),
+      },
+    };
+  }
 }

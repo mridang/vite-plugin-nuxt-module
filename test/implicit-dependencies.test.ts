@@ -11,7 +11,7 @@ import nodePath from 'node:path';
 import { afterEach, describe, expect, it } from '@jest/globals';
 
 import { IMPLICIT_DEPENDENCY } from '../src/defaults.js';
-import { nodeModulesPackage } from '../src/implicit-dependencies.js';
+import { ImplicitDependencies } from '../src/implicit-dependencies.js';
 import { buildFixture } from './utils/fixture.js';
 import type { NuxtModuleOptions } from '../src/options.js';
 
@@ -59,7 +59,7 @@ async function buildModule(root: string, options: NuxtModuleOptions = {}) {
   await buildFixture(root, { runtimeDir: false, dts: false, ...options });
 }
 
-describe('nodeModulesPackage', () => {
+describe('ImplicitDependencies.packageOf', () => {
   it.each([
     ['/w/node_modules/lit/index.js', 'lit'],
     [
@@ -68,7 +68,7 @@ describe('nodeModulesPackage', () => {
     ],
     ['/w/src/module.ts', undefined],
   ])('names the package of %s', (id, expected) => {
-    expect(nodeModulesPackage(id)).toBe(expected);
+    expect(ImplicitDependencies.packageOf(id)).toBe(expected);
   });
 });
 

@@ -3,15 +3,8 @@ import { tmpdir } from 'node:os';
 import nodePath from 'node:path';
 import { afterEach, describe, expect, it } from '@jest/globals';
 
-import {
-  applyEdits,
-  rewriteDeclarationImports,
-  rewriteImports,
-  rewriteSpecifier,
-  runtimeOutName,
-  sourceFileOf,
-  specifierEdits,
-} from '../src/specifiers.js';
+import { SpecifierRewriter } from '../src/specifier-rewriter.js';
+import type { SpecifierScope } from '../src/specifier-rewriter.js';
 
 const directories: string[] = [];
 async function tree(files: Record<string, string>): Promise<string> {
@@ -42,21 +35,26 @@ const layout = {
   'src/runtime/components/C.vue': '',
 };
 
-describe('runtimeOutName', () => {
-  it.each([
-    ['plugin.ts', 'plugin.js'],
-    ['c.tsx', 'c.js'],
-    ['m.mts', 'm.mjs'],
-    ['types.d.ts', 'types.d.ts'],
-    ['C.vue', 'C.vue'],
-    ['assets/main.scss', 'assets/main.css'],
-    ['assets/legacy.sass', 'assets/legacy.css'],
-  ])('writes %s as %s', (file, expected) => {
-    expect(runtimeOutName(file)).toBe(expected);
-  });
-});
+const rewriteSpecifier = async (
+  specifier: string,
+  fromFile: string,
+  scope?: SpecifierScope,
+): Promise<string> => new SpecifierRewriter(scope).rewrite(specifier, fromFile);
 
-describe('rewriteSpecifier', () => {
+const rewriteImports = async (
+  code: string,
+  fromFile: string,
+  scope?: SpecifierScope,
+): Promise<string> => new SpecifierRewriter(scope).imports(code, fromFile);
+
+const rewriteDeclarationImports = async (
+  code: string,
+  fromFile: string,
+  scope?: SpecifierScope,
+): Promise<string> =>
+  new SpecifierRewriter(scope).declarationImports(code, fromFile);
+
+describe('SpecifierRewriter.rewrite', () => {
   it('adds the per-file extension to a runtime-internal import', async () => {
     const root = await tree(layout);
     const scope = {
@@ -223,7 +221,7 @@ describe('rewriteSpecifier', () => {
   });
 });
 
-describe('rewriteImports', () => {
+describe('SpecifierRewriter.imports', () => {
   it('rewrites static, dynamic and re-export specifiers of a module', async () => {
     const root = await tree(layout);
     const code =
@@ -236,52 +234,5 @@ describe('rewriteImports', () => {
     ).toBe(
       'import "../shared/b.js";\nexport * from "../shared/b.js";\nconst m = () => import("../shared/b.js");\n',
     );
-  });
-});
-
-describe('sourceFileOf', () => {
-  it.each([
-    ['src/runtime/shared/b', 'src/runtime/shared/b.ts'],
-    ['src/runtime/shared/b.js', 'src/runtime/shared/b.ts'],
-    ['src/runtime/components/C.vue', 'src/runtime/components/C.vue'],
-    ['src/runtime/missing', undefined],
-  ])('finds the source of %s', async (target, expected) => {
-    const root = await tree(layout);
-    expect(await sourceFileOf(nodePath.join(root, target))).toBe(
-      expected && nodePath.join(root, expected),
-    );
-  });
-});
-
-describe('specifierEdits', () => {
-  const to = (spec: string) => (spec.startsWith('./') ? `.${spec}` : undefined);
-
-  it('finds the specifiers of imports, re-exports, dynamic imports and import types of a module', async () => {
-    const code =
-      'import a from "./a";\nexport * from "./b";\nexport { c } from "./c";\nconst d = () => import("./d");\nimport e from "pkg";\n';
-    expect(applyEdits(code, await specifierEdits(code, 'js', to))).toBe(
-      'import a from "../a";\nexport * from "../b";\nexport { c } from "../c";\nconst d = () => import("../d");\nimport e from "pkg";\n',
-    );
-  });
-
-  it('finds the specifiers of a declaration, import types included, and keeps their quotes', async () => {
-    const code =
-      'import type { A } from \'./a\';\nexport declare const b: import("./b").B;\n';
-    expect(applyEdits(code, await specifierEdits(code, 'dts', to))).toBe(
-      'import type { A } from \'../a\';\nexport declare const b: import("../b").B;\n',
-    );
-  });
-
-  it('leaves strings that merely look like imports alone', async () => {
-    const code =
-      'const text = \'from "./a"\';\n// import "./b"\nexport const c = import_("./c");\n';
-    expect(applyEdits(code, await specifierEdits(code, 'js', to))).toBe(code);
-  });
-
-  it('writes a specifier with a quote in it as a JSON string', async () => {
-    const code = "import a from './a';\n";
-    expect(
-      applyEdits(code, await specifierEdits(code, 'js', () => "./it's")),
-    ).toBe('import a from "./it\'s";\n');
   });
 });

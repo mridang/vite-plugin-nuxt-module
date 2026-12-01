@@ -1,0 +1,153 @@
+import path from 'node:path';
+
+import {
+  NUXT_EXTENSION,
+  NUXT_EXTENSIONS,
+  NUXT_EXTERNALS,
+  NUXT_MODULE_ENTRY,
+  NUXT_SOURCEMAP,
+  NUXT_TYPE_CHECK,
+  SOURCE_ROOT,
+  TYPE_CHECK_MODES,
+} from './defaults.js';
+import { EntryMap } from './entries.js';
+import { exists } from './exists.js';
+import { ModuleExternals } from './externals.js';
+import { PackageManifest } from './package-json.js';
+import { RuntimeDirectory } from './runtime-directory.js';
+import type { TypeCheck } from './defaults.js';
+import type { Matcher } from './matchers.js';
+import type { NuxtModuleOptions } from './options.js';
+import type { UserConfig } from 'vite';
+
+/** Everything the build and its steps need, derived from {@link NuxtModuleOptions} and the Vite config. */
+export interface ResolvedOptions {
+  /** The project root (Vite's `root`). */
+  readonly root: string;
+  readonly sourceRoot: string;
+  /** Bundled entries by output name (the module is `module`), files absolute. */
+  readonly entry: Readonly<Record<string, string>>;
+  readonly runtimeDir?: string;
+  readonly runtimeExclude: readonly string[];
+  /** Matchers of the specifiers the module bundle leaves alone. */
+  readonly external: readonly Matcher[];
+  readonly bundle: readonly Matcher[];
+  readonly extension: string;
+  readonly target?: string;
+  /** The tsconfig as given (see {@link NuxtModuleOptions.tsconfig}). */
+  readonly tsconfig: string | undefined;
+  readonly dts: boolean;
+  readonly compatible: boolean;
+  readonly eager: boolean;
+  readonly moduleMeta?: Readonly<Record<string, unknown>>;
+  readonly prepare: boolean;
+  readonly sourcemap: boolean;
+  readonly allowWarnings: readonly string[];
+  readonly typeCheck: TypeCheck;
+}
+
+/**
+ * Validates `nuxtModule()`'s options and fills in every default for a project, failing on an
+ * option the build could not honour, naming it, before anything is built.
+ */
+export class OptionsResolver {
+  /**
+   * @param options - The options given.
+   * @param root - The project root.
+   * @param userConfig - The project's Vite config.
+   */
+  public constructor(
+    private readonly options: NuxtModuleOptions,
+    private readonly root: string,
+    private readonly userConfig: Pick<UserConfig, 'build'> = {},
+  ) {}
+
+  /**
+   * The resolved options.
+   *
+   * @returns Every option, with its default where it was not given.
+   * @throws {Error} When an option cannot be honoured.
+   */
+  public async resolve(): Promise<ResolvedOptions> {
+    const { options, root, userConfig } = this;
+    const userBuild = userConfig.build;
+    const extension = await this.extension();
+    const moduleFile = options.module ?? NUXT_MODULE_ENTRY;
+    if (!(await exists(path.resolve(root, moduleFile)))) {
+      throw new Error(
+        `nuxtModule: no module to build: ${moduleFile} does not exist; set \`module\``,
+      );
+    }
+    const runtimeDir = await RuntimeDirectory.locate(root, options.runtimeDir);
+    const entries = new EntryMap({ module: moduleFile });
+    const entry = (
+      options.entry === undefined
+        ? entries
+        : entries.with(EntryMap.fromOption(options.entry))
+    ).resolved(root);
+    const inRuntime = Object.values(entry).filter(
+      (file) =>
+        runtimeDir &&
+        file.startsWith(`${runtimeDir.split(path.sep).join('/')}/`),
+    );
+    if (inRuntime.length > 0) {
+      throw new Error(
+        `nuxtModule: ${inRuntime.map((file) => path.relative(root, file)).join(', ')} lie in the runtime directory, which is built file by file; remove them from \`entry\``,
+      );
+    }
+    const typeCheck = options.typeCheck ?? NUXT_TYPE_CHECK;
+    if (!TYPE_CHECK_MODES.includes(typeCheck)) {
+      throw new Error(
+        `nuxtModule: typeCheck ${typeCheck} is not one of ${TYPE_CHECK_MODES.join(', ')}`,
+      );
+    }
+    const dts = options.dts === false ? undefined : (options.dts ?? {});
+    return {
+      root,
+      sourceRoot: options.sourceRoot ?? SOURCE_ROOT,
+      entry,
+      runtimeDir,
+      runtimeExclude: options.runtimeExclude ?? [],
+      external: [
+        ...NUXT_EXTERNALS,
+        ...(await ModuleExternals.of(root, options)),
+      ],
+      bundle: options.bundle ?? [],
+      extension,
+      target: options.target,
+      tsconfig: options.tsconfig,
+      dts: dts !== undefined,
+      compatible: dts?.compatible === true,
+      eager: dts?.eager === true,
+      moduleMeta: options.moduleMeta,
+      prepare: options.prepare === true,
+      sourcemap:
+        options.sourcemap ?? Boolean(userBuild?.sourcemap ?? NUXT_SOURCEMAP),
+      allowWarnings: options.allowWarnings ?? [],
+      typeCheck,
+    };
+  }
+
+  /**
+   * The bundled entries' extension. Node loads `.js` as ESM only in a module package; elsewhere
+   * `module.json`'s import of the module would fail.
+   *
+   * @returns The extension.
+   * @throws {Error} When it is not one this package writes, or `.js` outside a module package.
+   */
+  private async extension(): Promise<string> {
+    const extension = this.options.extension ?? NUXT_EXTENSION;
+    if (!NUXT_EXTENSIONS.includes(extension)) {
+      throw new Error(
+        `nuxtModule: extension ${extension} is not one of ${NUXT_EXTENSIONS.join(', ')}`,
+      );
+    }
+    const manifest = await PackageManifest.read(this.root);
+    if (extension === '.js' && !manifest.isModule) {
+      throw new Error(
+        'nuxtModule: extension .js writes ESM, which Node loads as CommonJS outside a "type": "module" package; use .mjs',
+      );
+    }
+    return extension;
+  }
+}

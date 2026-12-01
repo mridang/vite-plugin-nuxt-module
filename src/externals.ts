@@ -1,43 +1,13 @@
 import { builtinModules } from 'node:module';
 
-import { readPackageJson } from './package-json.js';
+import { Matchers } from './matchers.js';
+import { PackageManifest } from './package-json.js';
+import type { Matcher } from './matchers.js';
 
-/** A module specifier matcher: an exact string or a pattern. */
-export type Matcher = string | RegExp;
-
-/** `text` with every regular-expression metacharacter escaped. */
-export function escapeRegExp(text: string): string {
-  return text.replaceAll(/[.*+?^${}()|[\]\\/]/gu, String.raw`\$&`);
-}
-
-/** Matches a package name and every subpath of it (`lit`, `lit/decorators.js`), but not `lit-html`. */
-export function packageMatcher(name: string): RegExp {
-  return new RegExp(`^${escapeRegExp(name)}(/|$)`, 'u');
-}
-
-/** Whether `id` is matched by any entry of `list`. */
-export function matchesAny(id: string, list: readonly Matcher[]): boolean {
-  return list.some((m) => (typeof m === 'string' ? m === id : m.test(id)));
-}
-
-/** Declared runtime dependency names of the package at `root` (not its devDependencies). */
-export async function declaredDependencies(
-  root: string,
-): Promise<readonly string[]> {
-  const pkg = await readPackageJson(root);
-  return [
-    ...Object.keys(pkg.dependencies ?? {}),
-    ...Object.keys(pkg.peerDependencies ?? {}),
-    ...Object.keys(pkg.optionalDependencies ?? {}),
-  ];
-}
-
-/**
- * Node builtins, with and without the `node:` prefix. They stay external: the module runs in Node.
- */
+/** Node builtins, with and without the `node:` prefix. They stay external: the module runs in Node. */
 const BUILTIN_MATCHERS: readonly Matcher[] = [
   /^node:/u,
-  ...builtinModules.map((name) => packageMatcher(name)),
+  ...builtinModules.map((name) => Matchers.forPackage(name)),
 ];
 
 /** What decides the module build's externals. */
@@ -50,23 +20,52 @@ export interface ExternalsOptions {
 
 /**
  * What the module build leaves external: every declared dependency not listed in `bundle`, the
- * package's own name (a self-import resolves to the published entry, never to a stale `dist`
- * inlined into the build), the extra `external` matchers, and the Node builtins.
+ * package's own name (a self-import resolves to the published entry, never to a stale build
+ * inlined into this one), the extra `external` matchers, and the Node builtins.
  */
-export async function moduleExternals(
-  root: string,
-  options: ExternalsOptions = {},
-): Promise<Matcher[]> {
-  const { external = [], bundle = [] } = options;
-  const pkg = await readPackageJson(root);
-  const dependencies = await declaredDependencies(root);
-  const inlined = (name: string): boolean => matchesAny(name, bundle);
-  return [
-    ...dependencies
-      .filter((d) => !inlined(d))
-      .map((name) => packageMatcher(name)),
-    ...(pkg.name && !inlined(pkg.name) ? [packageMatcher(pkg.name)] : []),
-    ...external,
-    ...BUILTIN_MATCHERS,
-  ];
+export class ModuleExternals {
+  /**
+   * @param manifest - The package's manifest.
+   * @param options - The extra externals and the packages to inline.
+   */
+  public constructor(
+    private readonly manifest: PackageManifest,
+    private readonly options: ExternalsOptions = {},
+  ) {}
+
+  /**
+   * The externals of the package at `root`.
+   *
+   * @param root - The package's directory.
+   * @param options - The extra externals and the packages to inline.
+   * @returns Its matchers.
+   */
+  public static async of(
+    root: string,
+    options: ExternalsOptions = {},
+  ): Promise<readonly Matcher[]> {
+    return new ModuleExternals(
+      await PackageManifest.read(root),
+      options,
+    ).matchers();
+  }
+
+  /**
+   * The matchers of every specifier the build leaves external.
+   *
+   * @returns The matchers.
+   */
+  public matchers(): readonly Matcher[] {
+    const inlined = new Matchers(this.options.bundle ?? []);
+    const name = this.manifest.name;
+    return [
+      ...this.manifest
+        .declaredDependencies()
+        .filter((dependency) => !inlined.matches(dependency))
+        .map((dependency) => Matchers.forPackage(dependency)),
+      ...(name && !inlined.matches(name) ? [Matchers.forPackage(name)] : []),
+      ...(this.options.external ?? []),
+      ...BUILTIN_MATCHERS,
+    ];
+  }
 }

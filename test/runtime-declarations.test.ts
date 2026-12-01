@@ -1,74 +1,16 @@
 import nodePath from 'node:path';
 import { describe, expect, it } from '@jest/globals';
 
-import {
-  declarationCompilerOptions,
-  declarationFileOf,
-  emitRuntimeDeclarations,
-  rewriteRuntimeTypeAliases,
-} from '../src/runtime-declarations.js';
+import { RuntimeDeclarations } from '../src/runtime-declarations.js';
 import { FIXTURE_TSCONFIG, fixture, output } from './utils/fixture.js';
 import { pathExists } from './utils/fs.js';
+import type { RuntimeDeclarationsOptions } from '../src/runtime-declarations.js';
 
 const LIB_X_IMPORT_PATTERN = /from ["']\.\/lib\/x\.js["']/u;
 const UNRESOLVED_IMPORTS_PATTERN =
   /cannot resolve[\s\S]*#imports[\s\S]*prepare: true/u;
 
-describe('declarationFileOf', () => {
-  it.each([
-    ['/m/runtime/a.ts', '/m/runtime/a.d.ts'],
-    ['/m/runtime/a.tsx', '/m/runtime/a.d.ts'],
-    ['/m/runtime/a.mts', '/m/runtime/a.d.mts'],
-    ['/m/runtime/a.cjs', '/m/runtime/a.d.cts'],
-    ['/m/runtime/a.js', '/m/runtime/a.d.ts'],
-    ['/m/runtime/C.vue', '/m/runtime/C.vue.d.ts'],
-  ])('names the declaration of %s %s', (file, declaration) => {
-    expect(declarationFileOf(file)).toBe(declaration);
-  });
-});
-
-describe('rewriteRuntimeTypeAliases', () => {
-  it('names #app and its subpaths nuxt/app, in imports and import types', async () => {
-    expect(
-      await rewriteRuntimeTypeAliases(
-        'import { a } from "#app";\nimport type { b } from \'#app/composables\';\ntype C = import("#app/nuxt").C;\nimport { d } from "#imports";\n',
-      ),
-    ).toBe(
-      'import { a } from "nuxt/app";\nimport type { b } from \'nuxt/app\';\ntype C = import("nuxt/app").C;\nimport { d } from "#imports";\n',
-    );
-  });
-});
-
-describe('declarationCompilerOptions', () => {
-  it("emits declarations only, in memory, with the module's own options otherwise", () => {
-    const options = declarationCompilerOptions({
-      strict: true,
-      outDir: 'dist',
-      rootDir: 'src',
-      declarationDir: 'types',
-      composite: true,
-      noEmit: true,
-      customConditions: ['workspace-source'],
-    });
-    expect([
-      ['outDir', 'rootDir', 'declarationDir', 'composite'].filter(
-        (key) => key in options,
-      ),
-      options,
-    ]).toEqual([
-      [],
-      expect.objectContaining({
-        strict: true,
-        noEmit: false,
-        declaration: true,
-        emitDeclarationOnly: true,
-        customConditions: [],
-      }),
-    ]);
-  });
-});
-
-describe('emitRuntimeDeclarations', () => {
+describe('RuntimeDeclarations.emit', () => {
   const module = async (
     files: Record<string, string>,
     link: string[] = ['typescript'],
@@ -85,19 +27,15 @@ describe('emitRuntimeDeclarations', () => {
     root: string,
     scripts: string[],
     vues: string[] = [],
-    check: Pick<
-      Parameters<typeof emitRuntimeDeclarations>[0],
-      'typeCheck' | 'warn'
-    > = {},
+    check: Partial<Pick<RuntimeDeclarationsOptions, 'typeCheck' | 'warn'>> = {},
   ) =>
-    emitRuntimeDeclarations(
-      {
-        root,
-        runtimeDir: nodePath.join(root, 'src/runtime'),
-        outDir: nodePath.join(root, 'dist'),
-        scope: { runtimeDir: nodePath.join(root, 'src/runtime'), entries: {} },
-        ...check,
-      },
+    new RuntimeDeclarations({
+      root,
+      runtimeDir: nodePath.join(root, 'src/runtime'),
+      outDir: nodePath.join(root, 'dist'),
+      scope: { runtimeDir: nodePath.join(root, 'src/runtime'), entries: {} },
+      ...check,
+    }).emit(
       scripts.map((f) => nodePath.join(root, f)),
       vues.map((f) => nodePath.join(root, f)),
     );

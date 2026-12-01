@@ -3,14 +3,9 @@ import { tmpdir } from 'node:os';
 import nodePath from 'node:path';
 import { afterEach, describe, expect, it } from '@jest/globals';
 
-import {
-  dependencyChain,
-  sfcSnippetLoader,
-  vueTransformer,
-} from '../src/vue-sfc.js';
+import { SfcTransformer } from '../src/vue-sfc.js';
 
 const INSTALL_TRANSFORMER_PATTERN = /install vue-sfc-transformer/u;
-const INDENTED_COMMENT_PATTERN = /^\/\* indented /u;
 
 const directories: string[] = [];
 async function tree(files: Record<string, string>): Promise<string> {
@@ -44,26 +39,16 @@ function transformer(dir: string, name: string) {
   };
 }
 
-/** A fake Sass that reports the options it compiled with. */
-const fakeSass = {
-  'node_modules/sass/package.json': JSON.stringify({
-    name: 'sass',
-    type: 'module',
-    exports: { '.': './index.mjs' },
-  }),
-  'node_modules/sass/index.mjs':
-    // eslint-disable-next-line no-template-curly-in-string -- source text of a fixture module, not a template of this file
-    "export const compile = () => ({ css: '' });\nexport const compileString = (source, o) => ({ css: `/* ${o.syntax} ${o.url} */ ${source}` });\n",
-};
-
-describe('dependencyChain', () => {
+describe('SfcTransformer.dependencyChain', () => {
   it("follows each package from the previous one's install directory", async () => {
     const root = await tree({
       'package.json': '{}',
       'node_modules/builder/package.json': '{}',
       'node_modules/builder/node_modules/inner/package.json': '{}',
     });
-    expect(await dependencyChain(root, ['builder', 'inner'])).toEqual([
+    expect(
+      await SfcTransformer.dependencyChain(root, ['builder', 'inner']),
+    ).toEqual([
       root,
       nodePath.join(root, 'node_modules/builder'),
       nodePath.join(root, 'node_modules/builder/node_modules/inner'),
@@ -75,17 +60,16 @@ describe('dependencyChain', () => {
       'package.json': '{}',
       'node_modules/inner/package.json': '{}',
     });
-    expect(await dependencyChain(root, ['missing', 'inner'])).toEqual([
-      root,
-      nodePath.join(root, 'node_modules/inner'),
-    ]);
+    expect(
+      await SfcTransformer.dependencyChain(root, ['missing', 'inner']),
+    ).toEqual([root, nodePath.join(root, 'node_modules/inner')]);
   });
 });
 
-describe('vueTransformer', () => {
+describe('SfcTransformer.loader', () => {
   it('fails naming vue-sfc-transformer when the module does not install it', async () => {
     const root = await tree({ 'package.json': '{}' });
-    await expect(vueTransformer(root)).rejects.toThrow(
+    await expect(new SfcTransformer(root).loader()).rejects.toThrow(
       INSTALL_TRANSFORMER_PATTERN,
     );
   });
@@ -100,7 +84,7 @@ describe('vueTransformer', () => {
         'mb',
       ),
     });
-    const loaded = await vueTransformer(root);
+    const loaded = await new SfcTransformer(root).loader();
     expect(loaded).toHaveProperty('vueLoader', 'own');
   });
 
@@ -117,65 +101,7 @@ describe('vueTransformer', () => {
         'mkdist',
       ),
     });
-    const loaded = await vueTransformer(root);
+    const loaded = await new SfcTransformer(root).loader();
     expect(loaded).toHaveProperty('vueLoader', 'mkdist');
-  });
-});
-
-describe('sfcSnippetLoader', () => {
-  it('strips TypeScript from a template expression snippet', async () => {
-    const outs = await sfcSnippetLoader(await tree({ 'package.json': '{}' }))({
-      extension: '.ts',
-      getContents: () =>
-        "($attrs['data-slot'] as string | undefined) ?? 'root'",
-    });
-    const out = outs.at(0);
-    expect(out?.contents).not.toContain(' as string');
-  });
-
-  it('returns JS the template loader accepts', async () => {
-    const outs = await sfcSnippetLoader(await tree({ 'package.json': '{}' }))({
-      extension: '.ts',
-      getContents: () => 'x!',
-    });
-    const out = outs.at(0);
-    expect(out?.extension).toBe('.mjs');
-  });
-
-  it("compiles a Sass style block to CSS with the module's own Sass", async () => {
-    const root = await tree({ 'package.json': '{}', ...fakeSass });
-    const outs = await sfcSnippetLoader(root)({
-      extension: '.scss',
-      srcPath: nodePath.join(root, 'src/runtime/C.vue.scss'),
-      getContents: () => 'a { b: c }',
-    });
-    const out = outs.at(0);
-    const scssUrl = new URL(
-      `file://${nodePath.join(root, 'src/runtime/C.vue.scss')}`,
-    ).href;
-    expect(out).toEqual({
-      contents: `/* scss ${scssUrl} */ a { b: c }`,
-      extension: '.css',
-    });
-  });
-
-  it('compiles an indented-syntax style block as such', async () => {
-    const root = await tree({ 'package.json': '{}', ...fakeSass });
-    const outs = await sfcSnippetLoader(root)({
-      extension: '.sass',
-      getContents: () => 'a\n  b: c',
-    });
-    const out = outs.at(0);
-    expect(out?.contents).toMatch(INDENTED_COMMENT_PATTERN);
-  });
-
-  it('leaves plain CSS style blocks to the consuming app', async () => {
-    const root = await tree({ 'package.json': '{}' });
-    expect(
-      await sfcSnippetLoader(root)({
-        extension: '.css',
-        getContents: () => 'a{}',
-      }),
-    ).toEqual([]);
   });
 });

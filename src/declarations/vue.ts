@@ -1,13 +1,13 @@
 import { createRequire } from 'node:module';
 import path from 'node:path';
-import { realPackageDirectory, requireFrom } from '../resolve.js';
+
+import { PackageResolver } from '../resolve.js';
+import type { TS } from '../tsconfig.js';
 import type {
   CompilerOptions,
   CreateProgramOptions,
   ParseConfigHost,
 } from 'typescript';
-
-import type { TS } from '../tsconfig.js';
 
 /** A Volar language plugin, as `@vue/language-core` builds it and `@volar/typescript` consumes it. */
 type VueLanguagePlugin = Readonly<Record<string, unknown>>;
@@ -18,9 +18,7 @@ interface VueLanguageCore {
     ts: TS,
     host: ParseConfigHost,
     file: string,
-  ): {
-    readonly vueOptions: unknown;
-  };
+  ): { readonly vueOptions: unknown };
   createVueLanguagePlugin(
     ts: TS,
     options: CompilerOptions,
@@ -38,69 +36,107 @@ interface VolarTypescript {
   ): TS['createProgram'];
 }
 
-/** Vue's language tools: `vue-tsc`'s TypeScript and a `createProgram` that reads `.vue` files. */
-export interface VueTools {
-  readonly ts: TS;
-  /** `createProgram` reading `.vue` files through Vue's language tooling, as `vue-tsc` (and `mkdist`) do. */
-  createProgram(tsconfig: string): TS['createProgram'];
-}
-
 /**
- * Vue's language tools, from the `vue-tsc` the module at `root` has installed, else the one this
- * package resolves (an optional peer), or `undefined` when there is none. The runtime's
- * declarations and their type check use this one copy, so a `.vue` file is never read by two
- * versions.
+ * Vue's language tools, from one `vue-tsc`: its TypeScript and a `createProgram` that reads `.vue`
+ * files, as `vue-tsc` (and `mkdist`) do. The runtime's declarations and their type check use this
+ * one copy, so a `.vue` file is never read by two versions.
  */
-export async function vueTools(root: string): Promise<VueTools | undefined> {
-  const vueTscDir =
-    (await realPackageDirectory('vue-tsc', root)) ??
-    ((): string | undefined => {
-      try {
-        return path.dirname(
-          createRequire(import.meta.url).resolve('vue-tsc/package.json'),
-        );
-      } catch {
-        return undefined;
-      }
-    })();
-  if (vueTscDir === undefined) {
-    return undefined;
-  }
-  const fromVueTsc = requireFrom(vueTscDir);
-  // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- require returns the compiler installed next to vue-tsc, and nothing can check that it is the version the types describe
-  const ts = fromVueTsc('typescript') as TS;
-  return {
-    ts,
-    createProgram(tsconfig) {
-      // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- require returns the language core installed next to vue-tsc, and nothing can check that it is the version the types describe
-      const core = fromVueTsc('@vue/language-core') as VueLanguageCore;
-      // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- require returns the Volar package installed next to vue-tsc, and nothing can check that it is the version the types describe
-      const volar = fromVueTsc('@volar/typescript') as VolarTypescript;
-      const { vueOptions } = core.createParsedCommandLine(ts, ts.sys, tsconfig);
-      return volar.proxyCreateProgram(
-        ts,
-        ts.createProgram,
-        (tsModule, programOptions) => [
-          core.createVueLanguagePlugin(
-            tsModule,
-            programOptions.options,
-            vueOptions,
-            (id) => id,
-          ),
-        ],
-      );
-    },
-  };
-}
+export class VueTools {
+  /**
+   * @param directory - The `vue-tsc` package's directory.
+   */
+  private constructor(private readonly directory: string) {}
 
-/** {@link vueTools}, or a failure naming what to install for `what`. */
-export async function requiredVueTools(
-  root: string,
-  what: string,
-): Promise<VueTools> {
-  const tools = await vueTools(root);
-  if (!tools) {
-    throw new Error(`${what}; install vue-tsc`);
+  /**
+   * The tools of the `vue-tsc` the module at `root` has installed, else the one this package
+   * resolves (an optional peer).
+   *
+   * @param root - The module's directory.
+   * @returns The tools, or `undefined` when there is no `vue-tsc`.
+   */
+  public static async load(root: string): Promise<VueTools | undefined> {
+    const directory =
+      (await new PackageResolver(root).realDirectory('vue-tsc')) ??
+      VueTools.ownDirectory();
+    return directory === undefined ? undefined : new VueTools(directory);
   }
-  return tools;
+
+  /**
+   * {@link load}, or a failure naming what to install for `what`.
+   *
+   * @param root - The module's directory.
+   * @param what - What needs the tools.
+   * @returns The tools.
+   * @throws {Error} When there is no `vue-tsc`.
+   */
+  public static async required(root: string, what: string): Promise<VueTools> {
+    const tools = await VueTools.load(root);
+    if (!tools) {
+      throw new Error(`${what}; install vue-tsc`);
+    }
+    return tools;
+  }
+
+  /**
+   * The TypeScript `vue-tsc` runs on.
+   *
+   * @returns The compiler.
+   */
+  public get ts(): TS {
+    // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- require returns the compiler installed next to vue-tsc, and nothing can check that it is the version the types describe
+    return this.require()('typescript') as TS;
+  }
+
+  /**
+   * A `createProgram` reading `.vue` files through Vue's language tooling, with the Vue options
+   * of `tsconfig`.
+   *
+   * @param tsconfig - The tsconfig the program is typed with.
+   * @returns The `createProgram` function.
+   */
+  public createProgram(tsconfig: string): TS['createProgram'] {
+    const fromVueTsc = this.require();
+    const ts = this.ts;
+    // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- require returns the language core installed next to vue-tsc, and nothing can check that it is the version the types describe
+    const core = fromVueTsc('@vue/language-core') as VueLanguageCore;
+    // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- require returns the Volar package installed next to vue-tsc, and nothing can check that it is the version the types describe
+    const volar = fromVueTsc('@volar/typescript') as VolarTypescript;
+    const { vueOptions } = core.createParsedCommandLine(ts, ts.sys, tsconfig);
+    return volar.proxyCreateProgram(
+      ts,
+      ts.createProgram,
+      (tsModule, programOptions) => [
+        core.createVueLanguagePlugin(
+          tsModule,
+          programOptions.options,
+          vueOptions,
+          (id) => id,
+        ),
+      ],
+    );
+  }
+
+  /**
+   * A `require` that resolves from `vue-tsc`.
+   *
+   * @returns The function.
+   */
+  private require(): ReturnType<typeof createRequire> {
+    return new PackageResolver(this.directory).require();
+  }
+
+  /**
+   * The `vue-tsc` this package resolves.
+   *
+   * @returns Its directory, when it is installed.
+   */
+  private static ownDirectory(): string | undefined {
+    try {
+      return path.dirname(
+        createRequire(import.meta.url).resolve('vue-tsc/package.json'),
+      );
+    } catch {
+      return undefined;
+    }
+  }
 }
