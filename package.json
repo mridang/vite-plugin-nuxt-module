@@ -10,6 +10,7 @@
     "lint:fix": "eslint . --fix",
     "prepack": "tsc",
     "test": "jest --verbose --config=jest.config.mjs",
+    "test:conformance": "jest --config=jest.config.mjs --coverage=false --testMatch=\"**/test/conformance/*.conformance.ts\"",
     "test:debug": "jest --verbose --config=jest.config.mjs --detectOpenHandles",
     "test:watch": "npm run test -- --watch",
     "typecheck": "tsc --noEmit"

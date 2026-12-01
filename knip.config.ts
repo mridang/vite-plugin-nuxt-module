@@ -1,5 +1,6 @@
 export default {
-  ignore: ['test/contract/fixtures/**'],
+  entry: ['test/conformance/*.conformance.ts'],
+  ignore: ['test/contract/fixtures/**', 'test/conformance/apps/**'],
   ignoreDependencies: [
     /^@semantic-release\//u,
     '@arethetypeswrong/cli',

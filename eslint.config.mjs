@@ -4,6 +4,6 @@ import mridangPlugin from '@mridang/eslint-defaults';
 
 export default [
   includeIgnoreFile(fileURLToPath(new URL('.gitignore', import.meta.url))),
-  { ignores: ['test/contract/fixtures/**'] },
+  { ignores: ['test/contract/fixtures/**', 'test/conformance/apps/**'] },
   ...mridangPlugin.configs.recommended,
 ];
