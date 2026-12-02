@@ -211,7 +211,7 @@ describe('runtime imports of sources outside the runtime directory', () => {
       await output(out, 'defaultConfig.mjs'),
       await output(out, 'utils/merge.mjs'),
     ]).toEqual([
-      expect.stringContaining('from "./utils/merge.mjs"'),
+      expect.stringContaining('from "./utils/merge"'),
       expect.stringContaining('export const merge'),
     ]);
   }, 60_000);
@@ -219,7 +219,7 @@ describe('runtime imports of sources outside the runtime directory', () => {
   it('points the runtime at the sources it writes', async () => {
     const out = await built();
     expect(await output(out, 'runtime/server/limit.js')).toContain(
-      'from "../../defaultConfig.mjs"',
+      'from "../../defaultConfig"',
     );
   }, 60_000);
 

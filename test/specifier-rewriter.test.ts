@@ -70,7 +70,7 @@ describe('SpecifierRewriter.rewrite', () => {
     ).toBe('../shared/b.js');
   });
 
-  it("points a runtime import of a bundled entry at the entry's output", async () => {
+  it("points an extensionless runtime import of a bundled entry at the entry's output, unextended", async () => {
     const root = await tree(layout);
     const scope = {
       runtimeDir: nodePath.join(root, 'src/runtime'),
@@ -84,10 +84,10 @@ describe('SpecifierRewriter.rewrite', () => {
         nodePath.join(root, 'src/runtime/plugins/a.ts'),
         scope,
       ),
-    ).toBe('../../utils/headers.mjs');
+    ).toBe('../../utils/headers');
   });
 
-  it('points a runtime import of the module at the module output', async () => {
+  it('points an extensionless runtime import of the module at the module output, unextended', async () => {
     const root = await tree(layout);
     const scope = {
       runtimeDir: nodePath.join(root, 'src/runtime'),
@@ -99,7 +99,24 @@ describe('SpecifierRewriter.rewrite', () => {
         nodePath.join(root, 'src/runtime/plugins/a.ts'),
         scope,
       ),
-    ).toBe('../../module.js');
+    ).toBe('../../module');
+  });
+
+  it('keeps the extension of a runtime import of a bundled entry that names one', async () => {
+    const root = await tree(layout);
+    const scope = {
+      runtimeDir: nodePath.join(root, 'src/runtime'),
+      entries: {
+        [nodePath.join(root, 'src/utils/headers.ts')]: 'utils/headers.mjs',
+      },
+    };
+    expect(
+      await rewriteSpecifier(
+        '../../utils/headers.ts',
+        nodePath.join(root, 'src/runtime/plugins/a.ts'),
+        scope,
+      ),
+    ).toBe('../../utils/headers.mjs');
   });
 
   it('leaves an import outside the runtime that is not an entry untouched', async () => {
@@ -156,7 +173,7 @@ describe('SpecifierRewriter.rewrite', () => {
         nodePath.join(root, 'src/utils/headers.ts'),
         scope,
       ),
-    ).toBe('./merge.mjs');
+    ).toBe('./merge');
   });
 
   it('keeps a .vue import and its query', async () => {
@@ -234,5 +251,22 @@ describe('SpecifierRewriter.imports', () => {
     ).toBe(
       'import "../shared/b.js";\nexport * from "../shared/b.js";\nconst m = () => import("../shared/b.js");\n',
     );
+  });
+
+  it('writes an extensionless import of a bundled entry as module-builder does', async () => {
+    const root = await tree(layout);
+    const scope = {
+      runtimeDir: nodePath.join(root, 'src/runtime'),
+      entries: {
+        [nodePath.join(root, 'src/utils/headers.ts')]: 'utils/headers.mjs',
+      },
+    };
+    expect(
+      await rewriteImports(
+        'import { x } from "../../utils/headers";\n',
+        nodePath.join(root, 'src/runtime/plugins/a.ts'),
+        scope,
+      ),
+    ).toBe('import { x } from "../../utils/headers";\n');
   });
 });

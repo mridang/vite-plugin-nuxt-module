@@ -43,9 +43,15 @@ export class SpecifierRewriter {
    *
    * @param specifier - The specifier as written.
    * @param fromFile - The source file it is written in.
+   * @param lang - The language the specifier is written in: a JavaScript import of a bundled entry
+   * keeps no extension when the source wrote none, as module-builder writes it.
    * @returns The specifier as it must read in the output.
    */
-  public async rewrite(specifier: string, fromFile: string): Promise<string> {
+  public async rewrite(
+    specifier: string,
+    fromFile: string,
+    lang: 'js' | 'dts' = 'js',
+  ): Promise<string> {
     if (!RELATIVE_OR_ROOT_SPECIFIER_PATTERN.test(specifier)) {
       return specifier;
     }
@@ -53,9 +59,15 @@ export class SpecifierRewriter {
     const suffix = queryAt < 0 ? '' : specifier.slice(queryAt);
     const bare = suffix ? specifier.slice(0, -suffix.length) : specifier;
     const target = path.resolve(path.dirname(fromFile), bare);
-    const located = (file: string): string =>
-      this.located(file, fromFile, specifier, suffix);
     const explicit = path.extname(bare);
+    const located = (file: string): string =>
+      this.located(
+        file,
+        fromFile,
+        specifier,
+        suffix,
+        lang === 'js' && explicit === '',
+      );
     if (explicit && (await SourceFile.isFile(target))) {
       const isSourceImport =
         TS_SOURCE_EXTENSION_PATTERN.test(explicit) &&
@@ -101,7 +113,7 @@ export class SpecifierRewriter {
     fromFile: string,
   ): Promise<string> {
     return new SpecifierEdits(code, 'dts').rewrite(async (specifier) =>
-      this.rewrite(specifier, fromFile),
+      this.rewrite(specifier, fromFile, 'dts'),
     );
   }
 
@@ -117,12 +129,15 @@ export class SpecifierRewriter {
 
   /**
    * The specifier of `file` from `fromFile`: the path between where both are written when the
-   * build writes both, else (inside the runtime) the path to its output name.
+   * build writes both, else (inside the runtime) the path to its output name. A target the build
+   * writes outside the runtime is named without its output extension when the source named it
+   * without one.
    *
    * @param file - The resolved source file.
    * @param fromFile - The importing source file.
    * @param specifier - The specifier as written, kept for a target outside the runtime.
    * @param suffix - A query or hash the specifier carries.
+   * @param extensionless - Whether the specifier names its target without an extension.
    * @returns The specifier.
    */
   private located(
@@ -130,6 +145,7 @@ export class SpecifierRewriter {
     fromFile: string,
     specifier: string,
     suffix: string,
+    extensionless: boolean,
   ): string {
     const relative = (relativePath: string): string =>
       (relativePath.startsWith('.') ? relativePath : `./${relativePath}`) +
@@ -137,7 +153,11 @@ export class SpecifierRewriter {
     const from = this.builtPath(fromFile);
     const to = this.builtPath(file);
     if (from !== undefined && to !== undefined) {
-      return relative(path.posix.relative(path.posix.dirname(from), to));
+      const written =
+        extensionless && !this.inside(file)
+          ? to.replace(JS_EXTENSION_PATTERN, '')
+          : to;
+      return relative(path.posix.relative(path.posix.dirname(from), written));
     }
     if (!this.inside(file)) {
       return specifier;
