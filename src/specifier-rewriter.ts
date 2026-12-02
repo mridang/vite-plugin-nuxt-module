@@ -90,7 +90,10 @@ export class SpecifierRewriter {
   }
 
   /**
-   * The same for a declaration: `from "./x"`, `import("./x")`, `import "./x"`.
+   * The same for a declaration: `from "./x"`, `import("./x")`, `import "./x"`. A declaration spells
+   * what it leaves as module-builder does: a `.vue` import gains `.js` (`X.vue.js`, which resolves
+   * to the `X.vue.d.ts` written beside it), and an extensionless import of a source outside the
+   * runtime gains `.js`, unless it names a directory.
    *
    * @param code - The declaration.
    * @param fromFile - The source file it declares.
@@ -100,9 +103,27 @@ export class SpecifierRewriter {
     code: string,
     fromFile: string,
   ): Promise<string> {
-    return new SpecifierEdits(code, 'dts').rewrite(async (specifier) =>
-      this.rewrite(specifier, fromFile),
-    );
+    return new SpecifierEdits(code, 'dts').rewrite(async (specifier) => {
+      const rewritten = await this.rewrite(specifier, fromFile);
+      if (
+        rewritten !== specifier ||
+        !RELATIVE_OR_ROOT_SPECIFIER_PATTERN.test(specifier) ||
+        QUERY_OR_HASH_CHARACTER_PATTERN.test(specifier)
+      ) {
+        return rewritten;
+      }
+      const target = path.resolve(path.dirname(fromFile), specifier);
+      if (specifier.endsWith('.vue')) {
+        return (await SourceFile.isFile(target))
+          ? `${specifier}.js`
+          : specifier;
+      }
+      if (path.extname(specifier)) {
+        return specifier;
+      }
+      const source = await new SourceFile(target).source();
+      return source?.startsWith(`${target}.`) ? `${specifier}.js` : specifier;
+    });
   }
 
   /**

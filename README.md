@@ -233,7 +233,14 @@ The conformance suite builds color-mode this way. A step that should run before 
 - A `.d.cts` declares a default export as `export =` only when it is the entry's only export: next to
   other exports module-builder's form is one TypeScript rejects (TS2309).
 - An inferred import type can name a package's root where module-builder names a subpath
-  (`import("nitropack")` for `import("nitropack/types")`): TypeScript picks the specifier.
+  (`import("nitropack")` for `import("nitropack/types")`, `import("@nuxt/schema")` for
+  `import("nuxt/schema")`): TypeScript picks the specifier, and the plugin keeps its choice.
+- An inferred union lists its members in the order TypeScript created them, which can differ from
+  module-builder's order for the same members, and an inferred `Promise<never>` can come out as
+  `Promise<any>`. Both are the compiler's output, not spelling the plugin writes.
+- A declaration's import of a directory is written with its index (`import("../index.js")` for
+  `import("..")`), since the plugin writes explicit extensions. Relative imports of `.vue` files and
+  of source files outside the runtime are spelt as module-builder spells them (`X.vue.js`, `types.js`).
 - There is no `--stub` command (`prepare: true` stubs the module while it prepares) and no
   `build.config.ts`; the extra `mkdist` entries module-builder builds (content's `src/features/`) are the `transpileDirs` option.
   `vite build --watch` rebuilds everything on a change.

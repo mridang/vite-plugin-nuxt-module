@@ -221,6 +221,68 @@ describe('SpecifierRewriter.rewrite', () => {
   });
 });
 
+describe('SpecifierRewriter.declarationImports', () => {
+  it('spells a .vue import in a declaration as .vue.js, as module-builder does', async () => {
+    const root = await tree(layout);
+    const scope = {
+      runtimeDir: nodePath.join(root, 'src/runtime'),
+      entries: {},
+    };
+    expect(
+      await rewriteDeclarationImports(
+        `export type { PictureProps } from "../components/C.vue";`,
+        nodePath.join(root, 'src/runtime/plugins/a.d.ts'),
+        scope,
+      ),
+    ).toBe(`export type { PictureProps } from "../components/C.vue.js";`);
+  });
+
+  it('keeps the query of a .vue import in a declaration unchanged', async () => {
+    const root = await tree(layout);
+    const scope = {
+      runtimeDir: nodePath.join(root, 'src/runtime'),
+      entries: {},
+    };
+    expect(
+      await rewriteDeclarationImports(
+        `export type { PictureProps } from "../components/C.vue?raw";`,
+        nodePath.join(root, 'src/runtime/plugins/a.d.ts'),
+        scope,
+      ),
+    ).toBe(`export type { PictureProps } from "../components/C.vue?raw";`);
+  });
+
+  it('adds .js to an extensionless import of a source outside the runtime in a declaration', async () => {
+    const root = await tree(layout);
+    const scope = {
+      runtimeDir: nodePath.join(root, 'src/runtime'),
+      entries: {},
+    };
+    expect(
+      await rewriteDeclarationImports(
+        `import type { X } from "../../other";`,
+        nodePath.join(root, 'src/runtime/plugins/a.d.ts'),
+        scope,
+      ),
+    ).toBe(`import type { X } from "../../other.js";`);
+  });
+
+  it('leaves a directory import in a declaration without an extension', async () => {
+    const root = await tree({ ...layout, 'src/lib/index.ts': '' });
+    const scope = {
+      runtimeDir: nodePath.join(root, 'src/runtime'),
+      entries: {},
+    };
+    expect(
+      await rewriteDeclarationImports(
+        `import type { X } from "../../lib";`,
+        nodePath.join(root, 'src/runtime/plugins/a.d.ts'),
+        scope,
+      ),
+    ).toBe(`import type { X } from "../../lib";`);
+  });
+});
+
 describe('SpecifierRewriter.imports', () => {
   it('rewrites static, dynamic and re-export specifiers of a module', async () => {
     const root = await tree(layout);
