@@ -80,6 +80,7 @@ class NuxtModuleBuild {
         const root = path.resolve(user.root ?? process.cwd());
         const o = await new OptionsResolver(this.options, root, user).resolve();
         this.#resolved = o;
+        const chain = new TsconfigChain(root, o.tsconfig);
         if (o.prepare) {
           const moduleEntry = new Map(Object.entries(o.entry)).get('module');
           const outDir = path.resolve(root, user.build?.outDir ?? OUT_DIR);
@@ -87,9 +88,10 @@ class NuxtModuleBuild {
             root,
             moduleEntry ?? '',
             path.join(outDir, `module${o.extension}`),
+            await chain.pendingNuxtRoots(),
           ).run();
         }
-        await new TsconfigChain(root, o.tsconfig).optional(o.dts || o.prepare);
+        await chain.optional(o.dts || o.prepare);
         return new ViteConfig(o, user).build(logged.logger, this.#outcome);
       },
     };

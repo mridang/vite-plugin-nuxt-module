@@ -196,6 +196,24 @@ describe('ModulePreparation.run', () => {
     ]).toEqual([true, false]);
   }, 30_000);
 
+  it('prepares each other Nuxt root the tsconfig extends, without the module, then the module', async () => {
+    const root = await tree({
+      'package.json': '{}',
+      'playground/package.json': '{}',
+      ...fakeCli('node_modules/@nuxt/cli', 'own'),
+    });
+    const playground = nodePath.join(root, 'playground');
+    await new ModulePreparation(root, 'src/module.ts', undefined, [
+      playground,
+    ]).run();
+    const state = await loaded(playground);
+    expect([
+      await pathExists(nodePath.join(playground, '.nuxt/tsconfig.json')),
+      state.cwd,
+      state.modules,
+    ]).toEqual([true, playground, ['function']]);
+  }, 30_000);
+
   it('leaves a build that is already there as it is', async () => {
     const root = await tree({
       'package.json': '{}',
