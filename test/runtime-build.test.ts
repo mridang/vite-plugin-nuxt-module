@@ -71,6 +71,56 @@ describe('RuntimeBuild.write', () => {
       'export interface A {}',
     );
   });
+
+  it('writes a tree under the output directory it is given, not under runtime/', async () => {
+    const root = await moduleRoot({
+      'src/features/llms.ts': 'export const llms: number = 1;\n',
+    });
+    await buildRuntime({
+      root,
+      entry: {},
+      runtimeDir: nodePath.join(root, 'src/features'),
+      outSubdir: 'features',
+      exclude: [],
+      extension: '.mjs',
+      dts: false,
+      tsconfig: nodePath.join(root, 'tsconfig.json'),
+      outDir: nodePath.join(root, 'dist'),
+    });
+    expect([
+      await output(root, 'dist/features/llms.js'),
+      await pathExists(nodePath.join(root, 'dist/runtime')),
+    ]).toEqual([expect.stringContaining('export const llms'), false]);
+  });
+
+  it('imports a file another tree writes where that tree writes it, and writes no copy of it', async () => {
+    const root = await moduleRoot({
+      'src/runtime/x.ts': 'export const x: number = 1;\n',
+      'src/features/llms.ts':
+        "import { x } from '../runtime/x';\nexport const llms = x;\n",
+    });
+    await buildRuntime({
+      root,
+      entry: {},
+      runtimeDir: nodePath.join(root, 'src/features'),
+      outSubdir: 'features',
+      siblings: [
+        {
+          directory: nodePath.join(root, 'src/runtime'),
+          out: 'runtime',
+        },
+      ],
+      exclude: [],
+      extension: '.mjs',
+      dts: false,
+      tsconfig: nodePath.join(root, 'tsconfig.json'),
+      outDir: nodePath.join(root, 'dist'),
+    });
+    expect([
+      await output(root, 'dist/features/llms.js'),
+      await pathExists(nodePath.join(root, 'dist/runtime/x.mjs')),
+    ]).toEqual([expect.stringContaining('from "../runtime/x.js"'), false]);
+  });
 });
 
 describe('runtime imports of bundled entries', () => {

@@ -57,7 +57,7 @@ export class RuntimeDeclarationFiles {
     if (text === undefined) {
       throw new Error(`nuxtModule: no declaration was emitted for ${input}`);
     }
-    const out = path.join(o.outDir, RUNTIME_OUT_DIR);
+    const out = path.join(o.outDir, o.scope.out ?? RUNTIME_OUT_DIR);
     const destination = runtime
       ? path.join(out, relativePath)
       : path.join(o.outDir, this.outsideDeclarationOf(input));

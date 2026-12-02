@@ -5,7 +5,11 @@ import { createLogger } from 'vite';
 import { AfterBuildStep } from './after-build.js';
 import { BundledDeclarations } from './declarations/bundle.js';
 import { VueTools } from './declarations/vue.js';
-import { COMMONJS_EXTENSION, PLUGIN_PREFIX } from './defaults.js';
+import {
+  COMMONJS_EXTENSION,
+  PLUGIN_PREFIX,
+  RUNTIME_OUT_DIR,
+} from './defaults.js';
 import { exists } from './exists.js';
 import { HoistedTypes } from './hoisted-types.js';
 import { ModuleJson } from './module-json.js';
@@ -16,6 +20,7 @@ import { RuntimeExternals } from './runtime-externals.js';
 import { TypesEntry } from './types-entry.js';
 import type { TypeCheckWarn } from './declarations/type-check-report.js';
 import type { ResolvedOptions } from './resolved-options.js';
+import type { TranspiledDirectory } from './transpiled-directories.js';
 import type { Plugin, ResolvedConfig } from 'vite';
 
 /** A runtime file the source check starts from: a script, a declaration or a component. */
@@ -74,29 +79,38 @@ export class ModuleOutputs {
   }
 
   /**
-   * The step that writes the per-file runtime and its declarations.
+   * The step that writes the per-file runtime and each `transpileDirs` directory, with their
+   * declarations, one tree after another.
    *
    * @returns The plugin.
    */
   public runtimePlugin(): Plugin {
     return new AfterBuildStep(`${PLUGIN_PREFIX}:runtime`, async (config) => {
       const o = this.options();
-      if (!o.runtimeDir) {
-        return;
-      }
-      await new RuntimeBuild({
-        root: o.root,
-        entry: o.entry,
-        runtimeDir: o.runtimeDir,
-        exclude: o.runtimeExclude,
-        extension: o.extension,
-        dts: o.dts,
-        tsconfig: o.tsconfig,
-        outDir: path.resolve(config.root, config.build.outDir),
-        typeCheck: o.typeCheck,
-        warn: ModuleOutputs.typeCheckWarn(config),
-        sourceRoot: path.resolve(o.root, o.sourceRoot),
-      }).write();
+      const trees: readonly TranspiledDirectory[] = [
+        ...(o.runtimeDir
+          ? [{ directory: o.runtimeDir, out: RUNTIME_OUT_DIR }]
+          : []),
+        ...o.transpiledDirectories,
+      ];
+      await trees.reduce<Promise<void>>(async (previous, tree) => {
+        await previous;
+        await new RuntimeBuild({
+          root: o.root,
+          entry: o.entry,
+          runtimeDir: tree.directory,
+          outSubdir: tree.out,
+          siblings: trees.filter((other) => other.directory !== tree.directory),
+          exclude: o.runtimeExclude,
+          extension: o.extension,
+          dts: o.dts,
+          tsconfig: o.tsconfig,
+          outDir: path.resolve(config.root, config.build.outDir),
+          typeCheck: o.typeCheck,
+          warn: ModuleOutputs.typeCheckWarn(config),
+          sourceRoot: path.resolve(o.root, o.sourceRoot),
+        }).write();
+      }, Promise.resolve());
     }).plugin();
   }
 

@@ -17,6 +17,8 @@ import { exists } from './exists.js';
 import { ModuleExternals } from './externals.js';
 import { PackageManifest } from './package-json.js';
 import { RuntimeDirectory } from './runtime-directory.js';
+import { TranspiledDirectories } from './transpiled-directories.js';
+import type { TranspiledDirectory } from './transpiled-directories.js';
 import type { TypeCheck } from './defaults.js';
 import type { Matcher } from './matchers.js';
 import type { NuxtModuleOptions } from './options.js';
@@ -38,6 +40,8 @@ export interface ResolvedOptions {
   readonly entry: Readonly<Record<string, string>>;
   readonly runtimeDir?: string;
   readonly runtimeExclude: readonly string[];
+  /** The `transpileDirs`, resolved, each built file by file into its output directory. */
+  readonly transpiledDirectories: readonly TranspiledDirectory[];
   /** Matchers of the specifiers the module bundle leaves alone. */
   readonly external: readonly Matcher[];
   readonly bundle: readonly Matcher[];
@@ -115,12 +119,19 @@ export class OptionsResolver {
       );
     }
     const dts = options.dts === false ? undefined : (options.dts ?? {});
+    const transpiledDirectories = await TranspiledDirectories.resolve(
+      root,
+      path.resolve(root, options.sourceRoot ?? SOURCE_ROOT),
+      runtimeDir,
+      options.transpileDirs ?? [],
+    );
     return {
       root,
       sourceRoot: options.sourceRoot ?? SOURCE_ROOT,
       entry,
       runtimeDir,
       runtimeExclude: options.runtimeExclude ?? [],
+      transpiledDirectories,
       external: [
         ...NUXT_EXTERNALS,
         ...(await ModuleExternals.of(root, options)),
