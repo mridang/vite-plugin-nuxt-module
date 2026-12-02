@@ -145,7 +145,15 @@ export class ModuleOutputs {
           ...(shipsVue ? { vue: await VueTools.load(o.root) } : {}),
           tsconfig,
           external: o.external,
-          exts: o.commonjs ? [o.extension, COMMONJS_EXTENSION] : [o.extension],
+          exts:
+            o.commonjsEntries.length > 0
+              ? [o.extension, COMMONJS_EXTENSION]
+              : [o.extension],
+          commonjsEntry: Object.fromEntries(
+            Object.entries(o.entry).filter(([name]) =>
+              o.commonjsEntries.includes(name),
+            ),
+          ),
           outDir,
           pinTsconfig: true,
           eager: o.eager,

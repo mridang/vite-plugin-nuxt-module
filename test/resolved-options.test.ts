@@ -262,3 +262,32 @@ describe('OptionsResolver', () => {
     expect(o.allowWarnings).toContain('MIXED_EXPORTS');
   });
 });
+
+describe('OptionsResolver CommonJS entries', () => {
+  it('writes CommonJS only for the entries the exports map requires', async () => {
+    const root = await packageRoot(
+      { 'src/module.ts': '', 'src/index.ts': '' },
+      {
+        name: 'mod',
+        exports: {
+          '.': { require: './dist/module.cjs' },
+          './index': './dist/index.mjs',
+        },
+      },
+    );
+    const o = await resolveOptions(
+      { commonjs: true, entry: ['src/index.ts'] },
+      root,
+    );
+    expect(o.commonjsEntries).toEqual(['module']);
+  });
+
+  it('writes no CommonJS entry without the commonjs option', async () => {
+    const root = await packageRoot(
+      { 'src/module.ts': '' },
+      { name: 'mod', exports: { '.': { require: './dist/module.cjs' } } },
+    );
+    const o = await resolveOptions({}, root);
+    expect(o.commonjsEntries).toEqual([]);
+  });
+});

@@ -73,9 +73,10 @@ export interface NuxtModuleOptions {
   readonly moduleMeta?: Readonly<Record<string, unknown>>;
 
   /**
-   * Also write each bundled entry as CommonJS, `<name>.cjs` with its `<name>.d.cts`, next to the
-   * ES build (default off), as `@nuxt/module-builder` does with `rollup.emitCJS`, for a package
-   * whose `exports` give `require` consumers a target.
+   * Also write each bundled entry that the package's `exports` gives a `require` target as
+   * CommonJS, `<name>.cjs` with its `<name>.d.cts`, next to the ES build (default off). Only those
+   * entries are written, as `@nuxt/module-builder` writes them; an entry no `require` condition
+   * names gets no CommonJS copy.
    */
   readonly commonjs?: boolean;
 

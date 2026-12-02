@@ -1,4 +1,4 @@
-import { writeFile } from 'node:fs/promises';
+import { readdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { describe, expect, it } from '@jest/globals';
 
@@ -50,6 +50,31 @@ describe('BundledDeclarations.merged', () => {
 });
 
 describe('BundledDeclarations.emit', () => {
+  it('writes the CommonJS declarations of the entries it names only', async () => {
+    const root = await fixture({
+      'package.json': JSON.stringify({ name: 'fx', type: 'module' }),
+      'tsconfig.json': FIXTURE_TSCONFIG,
+      'src/index.ts': 'export const a = 1;\n',
+      'src/other.ts': 'export const b = 2;\n',
+    });
+    await emit(root, [], {
+      entry: {
+        index: path.join(root, 'src/index.ts'),
+        other: path.join(root, 'src/other.ts'),
+      },
+      sources: [
+        path.join(root, 'src/index.ts'),
+        path.join(root, 'src/other.ts'),
+      ],
+      exts: ['.mjs', '.cjs'],
+      commonjsEntry: { index: path.join(root, 'src/index.ts') },
+    });
+    const written = await readdir(path.join(root, 'dist'));
+    expect(written.filter((file) => file.endsWith('.d.cts'))).toEqual([
+      'index.d.cts',
+    ]);
+  }, 60_000);
+
   it('fails on a type error the declaration emit itself lets through', async () => {
     const root = await fixture({
       'package.json': JSON.stringify({ name: 'fx', type: 'module' }),

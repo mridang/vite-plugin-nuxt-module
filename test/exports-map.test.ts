@@ -44,3 +44,25 @@ describe('ExportsMap.target', () => {
     expect(new ExportsMap(exportsField).target(subpath)).toBe(expected);
   });
 });
+
+describe('ExportsMap.requireFiles', () => {
+  it.each([
+    [
+      'condition sugar with a require target',
+      { import: './dist/module.mjs', require: './dist/module.cjs' },
+      ['dist/module.cjs'],
+    ],
+    [
+      'a subpath map, pattern subpaths left out',
+      {
+        '.': { require: './dist/module.cjs' },
+        './index': { require: './dist/index.cjs' },
+        './runtime/*': { require: './dist/runtime/*.cjs' },
+      },
+      ['dist/module.cjs', 'dist/index.cjs'],
+    ],
+    ['no require condition', { import: './dist/module.mjs' }, []],
+  ])('lists the files of %s', (_label, exportsField, expected) => {
+    expect(new ExportsMap(exportsField).requireFiles()).toEqual(expected);
+  });
+});

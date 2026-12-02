@@ -9,6 +9,8 @@ import type { RolldownPlugin } from 'rolldown';
 export interface BundledTypesOptions {
   readonly root: string;
   readonly entry: Readonly<Record<string, string>>;
+  /** The entries that also get a CommonJS declaration (`.d.cts`), when `exts` has `.cjs`: default every entry. */
+  readonly commonjsEntry?: Readonly<Record<string, string>>;
   /** The files the module ships from (its entries and runtime files): what the source check checks. */
   readonly sources: readonly string[];
   /** Vue's language tools, when the module ships `.vue` files. */

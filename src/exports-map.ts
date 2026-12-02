@@ -1,3 +1,5 @@
+import path from 'node:path';
+
 import { isRecord } from './is-record.js';
 
 const PACKAGE_SPECIFIER_PATTERN = /^((?:@[^/]+\/)?[^/]+)(\/.*)?$/u;
@@ -74,6 +76,20 @@ export class ExportsMap {
       '*',
       match,
     );
+  }
+
+  /**
+   * The files the `require` condition names, one per subpath that is not a pattern, relative to the
+   * package (`dist/index.cjs`): the files a CommonJS consumer loads.
+   *
+   * @returns The files, in the order the map lists them.
+   */
+  public requireFiles(): readonly string[] {
+    return Object.entries(this.subpaths())
+      .filter(([subpath]) => !subpath.includes('*'))
+      .map(([, value]) => ExportsMap.resolve(value, REQUIRE_CONDITIONS))
+      .filter((target): target is string => target !== undefined)
+      .map((target) => path.posix.normalize(target));
   }
 
   /**
