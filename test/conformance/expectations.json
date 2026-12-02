@@ -72,12 +72,12 @@
   "content": {
     "strict": true,
     "built": true,
-    "files": false,
+    "files": true,
     "moduleJson": true,
     "runtime": false,
     "exports": false,
     "types": false,
-    "smoke": false
+    "smoke": true
   },
   "nuxt-security": {
     "strict": false,

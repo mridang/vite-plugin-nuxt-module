@@ -16,6 +16,7 @@ import { SfcTransformer } from './vue-sfc.js';
 import type { TypeCheck } from './defaults.js';
 import type { TypeCheckWarn } from './declarations/type-check-report.js';
 import type { SpecifierScope } from './specifier-rewriter.js';
+import type { TranspiledDirectory } from './transpiled-directories.js';
 
 /** What the per-file runtime build needs to know. */
 export interface RuntimeOptions {
@@ -31,6 +32,10 @@ export interface RuntimeOptions {
   /** The module's tsconfig, as given. */
   readonly tsconfig?: string;
   readonly outDir: string;
+  /** The directory under `outDir` the tree is written to (default `runtime`). */
+  readonly outSubdir?: string;
+  /** The other trees written under `outDir`: a file one of them writes is imported where it is written. */
+  readonly siblings?: readonly TranspiledDirectory[];
   /** How the runtime declarations' unresolved imports are reported (default `strict`). */
   readonly typeCheck?: TypeCheck;
   /** Where `typeCheck: "warn"` reports them. */
@@ -62,7 +67,7 @@ export class RuntimeBuild {
    */
   public async write(): Promise<void> {
     const o = this.options;
-    const out = path.join(o.outDir, RUNTIME_OUT_DIR);
+    const out = path.join(o.outDir, o.outSubdir ?? RUNTIME_OUT_DIR);
     const shipped = await new RuntimeDirectory(o.runtimeDir).files(o.exclude);
     const files = shipped.filter((file) => !new SourceFile(file).isSassPartial);
     await rm(out, { recursive: true, force: true });
@@ -79,11 +84,14 @@ export class RuntimeBuild {
       {
         ...o,
         sourceRoot: o.sourceRoot ?? path.join(o.root, SOURCE_ROOT),
+        siblings: (o.siblings ?? []).map((tree) => tree.directory),
       },
       transpiler,
     ).collect(importers);
     const scope: SpecifierScope = {
       runtimeDir: o.runtimeDir,
+      out: o.outSubdir ?? RUNTIME_OUT_DIR,
+      siblings: o.siblings,
       entries: {
         ...outside,
         ...Object.fromEntries(

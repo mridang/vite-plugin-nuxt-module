@@ -152,7 +152,7 @@ export const CONFORMANCE_MODULES: readonly ConformanceModule[] = [
       'pnpm run prepack',
     ],
     options:
-      "{ prepare: true, entry: { preview: 'src/preview.ts' }, external: ['untyped', 'bun:sqlite', 'bun:test'], allowWarnings: ['INEFFECTIVE_DYNAMIC_IMPORT'], commonjs: true }",
+      "{ prepare: true, entry: { preview: 'src/preview.ts' }, transpileDirs: ['src/features'], external: ['untyped', 'bun:sqlite', 'bun:test'], allowWarnings: ['INEFFECTIVE_DYNAMIC_IMPORT'], commonjs: true }",
     devDependencies: ['vue-sfc-transformer@^0.3.6'],
     before: [],
     after: [],

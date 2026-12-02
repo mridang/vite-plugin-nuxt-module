@@ -3,6 +3,7 @@ import path from 'node:path';
 import { RUNTIME_OUT_DIR } from './defaults.js';
 import { DECLARATION_RE, SASS_RE, SourceFile } from './source-files.js';
 import { SpecifierEdits } from './specifier-edits.js';
+import type { TranspiledDirectory } from './transpiled-directories.js';
 
 const RELATIVE_OR_ROOT_SPECIFIER_PATTERN = /^\.\.?(\/|$)/u;
 const QUERY_OR_HASH_CHARACTER_PATTERN = /[?#]/u;
@@ -16,6 +17,10 @@ const JS_EXTENSION_PATTERN = /\.[cm]?js$/u;
  */
 export interface SpecifierScope {
   readonly runtimeDir: string;
+  /** The directory the tree is written to under `outDir` (default `runtime`). */
+  readonly out?: string;
+  /** The other trees, each written to its own directory under `outDir`. */
+  readonly siblings?: readonly TranspiledDirectory[];
   /** Absolute source file → its output path relative to `outDir` (`utils/headers.mjs`). */
   readonly entries: Readonly<Record<string, string>>;
 }
@@ -107,7 +112,7 @@ export class SpecifierRewriter {
    * @returns Whether it does.
    */
   private inside(file: string): boolean {
-    return !this.scope || file.startsWith(this.scope.runtimeDir + path.sep);
+    return !this.scope || this.treeOf(this.scope, file) !== undefined;
   }
 
   /**
@@ -156,14 +161,37 @@ export class SpecifierRewriter {
     if (!this.scope) {
       return undefined;
     }
-    if (file.startsWith(this.scope.runtimeDir + path.sep)) {
+    const tree = this.treeOf(this.scope, file);
+    if (tree) {
       return path.posix.join(
-        RUNTIME_OUT_DIR,
-        new SourceFile(path.relative(this.scope.runtimeDir, file)).outName
+        tree.out,
+        new SourceFile(path.relative(tree.directory, file)).outName
           .split(path.sep)
           .join('/'),
       );
     }
     return this.scope.entries[file];
+  }
+
+  /**
+   * The tree that writes `file`: the runtime's, or a sibling tree's, with where it is written.
+   *
+   * @param scope - The scope the rewriter was given.
+   * @param file - An absolute file.
+   * @returns The tree, or `undefined` when no tree writes the file.
+   */
+  private treeOf(
+    scope: SpecifierScope,
+    file: string,
+  ): TranspiledDirectory | undefined {
+    if (file.startsWith(scope.runtimeDir + path.sep)) {
+      return {
+        directory: scope.runtimeDir,
+        out: scope.out ?? RUNTIME_OUT_DIR,
+      };
+    }
+    return (scope.siblings ?? []).find(({ directory }) =>
+      file.startsWith(directory + path.sep),
+    );
   }
 }

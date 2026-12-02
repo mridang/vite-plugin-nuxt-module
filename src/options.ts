@@ -28,6 +28,12 @@ export interface NuxtModuleOptions {
    * self-import of the package maps into it.
    */
   readonly sourceRoot?: string;
+  /**
+   * Further directories under `sourceRoot` built file by file like the runtime, each into
+   * `<outDir>` at its path relative to the source root, with their declarations: what
+   * `@nuxt/module-builder`'s extra `mkdist` entries build (`src/features` → `dist/features`).
+   */
+  readonly transpileDirs?: readonly string[];
 
   /**
    * Extension of the bundled module and entries (default `.mjs`, what `@nuxt/module-builder`

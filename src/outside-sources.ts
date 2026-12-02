@@ -12,6 +12,8 @@ const QUERY_OR_HASH_PATTERN = /[?#]/u;
 /** Where the runtime sits among the module's sources. */
 export interface OutsideSourcesOptions {
   readonly runtimeDir: string;
+  /** The other trees' directories (absolute): their files are written by their own build. */
+  readonly siblings?: readonly string[];
   /** Bundled entries by output name, files absolute. */
   readonly entry: Readonly<Record<string, string>>;
   readonly extension: string;
@@ -96,15 +98,16 @@ export class OutsideSources {
   }
 
   /**
-   * Whether `source` is a script of its own: not in the runtime, not a bundled entry, not a
+   * Whether `source` is a script of its own: not in a tree the build writes, not a bundled entry, not a
    * declaration.
    *
    * @param source - An absolute file.
    * @returns Whether it is.
    */
   private isOutsideScript(source: string): boolean {
+    const trees = [this.options.runtimeDir, ...(this.options.siblings ?? [])];
     return (
-      !source.startsWith(this.options.runtimeDir + path.sep) &&
+      !trees.some((directory) => source.startsWith(directory + path.sep)) &&
       !Object.values(this.options.entry).includes(source) &&
       !DECLARATION_RE.test(source) &&
       SCRIPT_RE.test(source)
