@@ -14,6 +14,7 @@ interface Statement {
   readonly declaration?: Statement | null;
   readonly specifiers?: readonly {
     readonly local?: Name;
+    readonly imported?: Name;
     readonly exported?: Name;
   }[];
   readonly source?: { readonly value: string } | null;
@@ -21,8 +22,18 @@ interface Statement {
 
 /** One `export { … } from` statement of the types entry. */
 export interface ExportGroup {
+  /**
+   * Each name as the statement lists it: `name`, or `imported as name` when the package it is
+   * re-exported from exports it by another name.
+   */
   readonly names: readonly string[];
   readonly specifier?: string;
+}
+
+/** A package a name is re-exported from, and the name the package exports it by. */
+interface PackageExport {
+  readonly specifier: string;
+  readonly imported: string;
 }
 
 /** Statement types that declare a type alone, which `export type { … }` lists. */
@@ -37,7 +48,10 @@ const TYPE_DECLARATIONS: ReadonlySet<string> = new Set([
  * package a name is re-exported from, then one `export { … }` of the values (`default` among them)
  * and one `export type { … }` of the types, each sorted by name, and module-builder writes a line
  * per statement. The groups here follow that layout from the names and what declares them, so the
- * types entry comes out the same whatever statements the declaration bundler wrote.
+ * types entry comes out the same whatever statements the declaration bundler wrote. A name is
+ * re-exported from a package by the name the package exports it by, as the declaration imports or
+ * re-exports it; a binding that names none of its exports (a default or namespace import) is the
+ * module's own, re-exported from it.
  */
 export class DeclarationExports {
   /**
@@ -88,8 +102,18 @@ export class DeclarationExports {
       statements
         .filter((node) => node.type === 'ImportDeclaration' && node.source)
         .flatMap((node) =>
-          (node.specifiers ?? []).map(
-            (item) => [text(item.local), node.source?.value ?? ''] as const,
+          (node.specifiers ?? []).flatMap((item) =>
+            item.imported
+              ? [
+                  [
+                    text(item.local),
+                    {
+                      specifier: node.source?.value ?? '',
+                      imported: text(item.imported),
+                    },
+                  ] as const,
+                ]
+              : [],
           ),
         ),
     );
@@ -101,7 +125,14 @@ export class DeclarationExports {
         ? (node.specifiers ?? []).map((item) => ({
             name: text(item.exported),
             local: text(item.local),
-            ...(node.source ? { specifier: node.source.value } : {}),
+            ...(node.source
+              ? {
+                  from: {
+                    specifier: node.source.value,
+                    imported: text(item.local),
+                  },
+                }
+              : {}),
           }))
         : []),
       ...(node.type === 'ExportDefaultDeclaration'
@@ -110,10 +141,10 @@ export class DeclarationExports {
     ]);
     const packageOf = (item: {
       readonly local: string;
-      readonly specifier?: string;
-    }): string | undefined => item.specifier ?? imported.get(item.local);
+      readonly from?: PackageExport;
+    }): PackageExport | undefined => item.from ?? imported.get(item.local);
     const packages = [
-      ...new Set(exported.flatMap((item) => packageOf(item) ?? [])),
+      ...new Set(exported.flatMap((item) => packageOf(item)?.specifier ?? [])),
     ];
     const local = exported.filter((item) => !packageOf(item));
     const isValue = (item: { readonly name: string; readonly local: string }) =>
@@ -125,9 +156,17 @@ export class DeclarationExports {
     const groups: readonly ExportGroup[] = [
       ...packages.map((specifier) => ({
         names: sorted(
-          exported.flatMap((item) =>
-            packageOf(item) === specifier ? [item.name] : [],
-          ),
+          exported.flatMap((item) => {
+            const from = packageOf(item);
+            if (from?.specifier !== specifier) {
+              return [];
+            }
+            return [
+              from.imported === item.name
+                ? item.name
+                : `${from.imported} as ${item.name}`,
+            ];
+          }),
         ),
         specifier,
       })),
