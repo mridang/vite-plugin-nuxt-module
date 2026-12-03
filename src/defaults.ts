@@ -98,6 +98,9 @@ export const NUXT_TYPE_CHECK: TypeCheck = 'strict';
 /** The `module.json` file name `@nuxt/module-builder` writes next to the module. */
 export const MODULE_JSON = 'module.json';
 
+/** The name of the types entry `@nuxt/module-builder` writes next to the module (`types.d.mts`). */
+export const TYPES_ENTRY = 'types';
+
 /** Directory the per-file runtime is written to, inside `outDir`. */
 export const RUNTIME_OUT_DIR = 'runtime';
 

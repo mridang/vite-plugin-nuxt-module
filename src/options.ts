@@ -62,8 +62,8 @@ export interface NuxtModuleOptions {
   readonly sourcemap?: boolean;
 
   /**
-   * Declaration output. `false` skips every `.d.ts`. `compatible` also writes each bundled entry's `.d.mts` as `.d.ts`
-   * (unbuild's `declaration: true`), for consumers on `node10` resolution or `typesVersions` maps that point at `.d.ts`.
+   * Declaration output. `false` skips every `.d.ts`. `compatible` also writes each bundled entry's `.d.mts`, and
+   * `types.d.mts`, as `.d.ts` (unbuild's `declaration: true`), for consumers on `node10` resolution or `typesVersions` maps that point at `.d.ts`.
    * `eager` type-checks the whole program up front instead of per entry (rolldown-plugin-dts `eager`), needed when
    * declarations reach types through module augmentation or re-exported namespaces.
    */
