@@ -169,18 +169,17 @@ export class ModuleOutputs {
           plugins: o.runtimeDir
             ? [RuntimeExternals.declarationPlugin(o.runtimeDir)]
             : [],
-        }).emit();
-        if (o.compatible && o.extension === '.mjs') {
-          await ModuleOutputs.writeCompatibleDeclarations(
-            outDir,
-            Object.keys(o.entry),
-          );
-        }
+        }).emit(async () => {
+          if (o.compatible && o.extension === '.mjs') {
+            await ModuleOutputs.writeCompatibleDeclarations(
+              outDir,
+              Object.keys(o.entry),
+            );
+          }
+          await TypesEntry.write(outDir, o.extension);
+        });
       }
       await new ModuleJson({ ...o, outDir }).write();
-      if (o.dts) {
-        await TypesEntry.write(outDir, o.extension);
-      }
     }).plugin();
   }
 }

@@ -4,6 +4,7 @@ import { describe, expect, it } from '@jest/globals';
 import { OutsideSources } from '../src/outside-sources.js';
 import { ScriptTranspiler } from '../src/script-transpiler.js';
 import { fixture } from './utils/fixture.js';
+import type { DeclaredSources } from '../src/outside-sources.js';
 
 /** The outside sources of a module at `root`. */
 function sourcesOf(root: string): OutsideSources {
@@ -33,7 +34,8 @@ async function declared(
   root: string,
   inputs: readonly string[],
   emitted: Readonly<Record<string, string>>,
-): Promise<Readonly<Record<string, string>>> {
+  entryOf?: (source: string) => string | undefined,
+): Promise<DeclaredSources> {
   return sourcesOf(root).declared(
     inputs.map((input) => nodePath.join(root, input)),
     new Map(
@@ -42,6 +44,7 @@ async function declared(
         text,
       ]),
     ),
+    entryOf,
   );
 }
 
@@ -92,8 +95,11 @@ describe('OutsideSources.declared', () => {
         'src/types/headers.d.ts': 'export type H = string;\n',
       }),
     ).toEqual({
-      [nodePath.join(root, 'src/types/index.ts')]: 'types/index.mjs',
-      [nodePath.join(root, 'src/types/headers.ts')]: 'types/headers.mjs',
+      declared: {
+        [nodePath.join(root, 'src/types/index.ts')]: 'types/index.mjs',
+        [nodePath.join(root, 'src/types/headers.ts')]: 'types/headers.mjs',
+      },
+      shippedElsewhere: {},
     });
   });
 
@@ -108,7 +114,7 @@ describe('OutsideSources.declared', () => {
           'import type { merge } from "../utils/merge";\nexport declare const a: typeof merge;\n',
         'src/utils/merge.d.ts': 'export declare const merge = 1;\n',
       }),
-    ).toEqual({});
+    ).toEqual({ declared: {}, shippedElsewhere: {} });
   });
 
   it('leaves out a bundled entry', async () => {
@@ -118,6 +124,50 @@ describe('OutsideSources.declared', () => {
         'src/runtime/a.d.ts':
           'import type m from "../module";\nexport declare const a: typeof m;\n',
       }),
-    ).toEqual({});
+    ).toEqual({ declared: {}, shippedElsewhere: {} });
+  });
+
+  it('points at the entry that re-exports a source, without following it', async () => {
+    const root = await fixture({
+      'src/module.ts': '',
+      'src/types/index.ts': '',
+      'src/types/headers.ts': '',
+    });
+    expect(
+      await declared(
+        root,
+        ['src/runtime/a.ts'],
+        {
+          'src/runtime/a.d.ts':
+            'import type { H } from "../types";\nexport declare const a: H;\n',
+          'src/types/index.d.ts': 'export type { H } from "./headers.js";\n',
+        },
+        (source) => (source.endsWith('index.ts') ? 'module.mjs' : undefined),
+      ),
+    ).toEqual({
+      declared: {},
+      shippedElsewhere: {
+        [nodePath.join(root, 'src/types/index.ts')]: 'module.mjs',
+      },
+    });
+  });
+
+  it('points at the types entry for the source it replaces, without following it', async () => {
+    const root = await fixture({
+      'src/module.ts': '',
+      'src/types.ts': '',
+      'src/constants.ts': '',
+    });
+    expect(
+      await declared(root, ['src/runtime/a.ts'], {
+        'src/runtime/a.d.ts':
+          'import type { T } from "../types";\nexport declare const a: T;\n',
+        'src/types.d.ts':
+          'import type { C } from "./constants.js";\nexport type T = C;\n',
+      }),
+    ).toEqual({
+      declared: {},
+      shippedElsewhere: { [nodePath.join(root, 'src/types.ts')]: 'types.mjs' },
+    });
   });
 });

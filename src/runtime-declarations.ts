@@ -6,6 +6,7 @@ import { DeclarationEmit } from './declaration-emit.js';
 import { GlobalAliases } from './declarations/global-aliases.js';
 import { TypeCheckReport } from './declarations/type-check-report.js';
 import { AppTypes } from './declarations/app-types.js';
+import { EntryReexports } from './declarations/entry-reexports.js';
 import { VueTools } from './declarations/vue.js';
 import { BuildPathGuard } from './no-build-paths.js';
 import { TsconfigChain } from './nuxt-tsconfig.js';
@@ -28,6 +29,10 @@ export interface RuntimeDeclarationsOptions {
   readonly outDir: string;
   readonly tsconfig?: string;
   readonly scope: SpecifierScope;
+  /** The bundled entries, by name, as absolute sources: their declarations inline what they re-export. */
+  readonly entry?: Readonly<Record<string, string>>;
+  /** The bundled entries' extension (`.mjs`). */
+  readonly extension?: string;
   /** Finds the sources only the declarations reach, which then ship their declarations alone. */
   readonly outside?: OutsideSources;
   /** How an import TypeScript cannot resolve is reported (default `strict`: it fails the build). */
@@ -42,8 +47,9 @@ export interface RuntimeDeclarationsOptions {
  * the tsconfig compiles with. A declaration the compiler cannot emit fails the build, and so does an
  * import it cannot resolve (`#imports` before `prepare`), unless `typeCheck` relaxes that. Relative
  * specifiers then get explicit extensions and `#app` imports become `nuxt/app`. A source outside
- * the runtime that only a declaration imports ships its declaration too, so no shipped declaration
- * imports one that is not. A declaration that names the build machine's paths fails the build too.
+ * the runtime that only a declaration imports ships its declaration too, unless a bundled entry
+ * re-exports all of it (the import then points at the entry) or the types entry takes its place,
+ * so no shipped declaration imports one that is not. A declaration that names the build machine's paths fails the build too.
  */
 export class RuntimeDeclarations {
   /**
@@ -88,9 +94,16 @@ export class RuntimeDeclarations {
       },
     };
     const createProgram = vue ? vue.createProgram(tsconfig) : ts.createProgram;
+    const entries = Object.fromEntries(
+      Object.entries(o.entry ?? {}).map(([name, file]) => [
+        path.resolve(file),
+        `${name}${o.extension ?? ''}`,
+      ]),
+    );
     const program = createProgram({
       rootNames: [
         ...inputs,
+        ...Object.keys(entries),
         ...project.fileNames.filter((file) =>
           DECLARATION_FILE_PATTERN.test(file),
         ),
@@ -111,11 +124,19 @@ export class RuntimeDeclarations {
         `nuxtModule: cannot emit declarations for the runtime:\n${ts.formatDiagnostics(failures, host)}`,
       );
     }
-    const declared = o.outside ? await o.outside.declared(inputs, written) : {};
+    const reexports = EntryReexports.read(ts, program, entries);
+    const { declared, shippedElsewhere } = o.outside
+      ? await o.outside.declared(inputs, written, (source) =>
+          reexports.entryOf(source),
+        )
+      : { declared: {}, shippedElsewhere: {} };
     const files = new RuntimeDeclarationFiles(
       {
         ...o,
-        scope: { ...o.scope, entries: { ...declared, ...o.scope.entries } },
+        scope: {
+          ...o.scope,
+          entries: { ...shippedElsewhere, ...declared, ...o.scope.entries },
+        },
       },
       new GlobalAliases(ts, program),
     );

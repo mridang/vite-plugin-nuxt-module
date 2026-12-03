@@ -198,6 +198,29 @@ describe('BundledDeclarations.emit', () => {
     await expect(emit(root)).rejects.toThrow(UNRESOLVED_HEADERS_PATTERN);
   }, 60_000);
 
+  it('checks the written declarations after what is written beside them', async () => {
+    const root = await fixture({
+      'package.json': JSON.stringify({ name: 'fx', type: 'module' }),
+      'tsconfig.json': FIXTURE_TSCONFIG,
+      'src/index.ts': 'export const a = 1;\n',
+      'dist/runtime/a.d.ts':
+        'import type { T } from "../types.mjs";\nexport type A = T;\n',
+    });
+    await expect(
+      new BundledDeclarations({
+        root,
+        entry: { index: path.join(root, 'src/index.ts') },
+        sources: [path.join(root, 'src/index.ts')],
+        tsconfig: path.join(root, 'tsconfig.json'),
+        external: [],
+        exts: ['.mjs'],
+        outDir: path.join(root, 'dist'),
+      }).emit(async () =>
+        writeFile(path.join(root, 'dist/types.d.mts'), 'export type T = 1;\n'),
+      ),
+    ).resolves.toBeUndefined();
+  }, 60_000);
+
   it('types a string-valued asset import instead of importing a file that is not shipped', async () => {
     const root = await fixture({
       'package.json': JSON.stringify({ name: 'fx', type: 'module' }),

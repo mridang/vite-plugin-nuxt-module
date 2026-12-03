@@ -7,6 +7,14 @@ import { SpecifierEdits } from './specifier-edits.js';
 import type { Importer } from './runtime-importers.js';
 import type { ScriptTranspiler } from './script-transpiler.js';
 
+/** The sources only declarations reach: those to declare, and those another output ships. */
+export interface DeclaredSources {
+  /** Each source whose declaration is written alone, mapped to its output path. */
+  readonly declared: Readonly<Record<string, string>>;
+  /** Each source a bundled entry or the types entry ships, mapped to that output. */
+  readonly shippedElsewhere: Readonly<Record<string, string>>;
+}
+
 const RELATIVE_SPECIFIER_PATTERN = /^\.\.?\//u;
 const QUERY_OR_HASH_PATTERN = /[?#]/u;
 
@@ -65,63 +73,91 @@ export class OutsideSources {
   /**
    * The sources outside the runtime that the emitted declarations of `inputs` import, directly or
    * through one another, and that `inputs` leave out: sources the runtime reaches only for their
-   * types, whose JavaScript is never loaded but whose declarations a consumer reads
-   * (`utils/headers.d.mts` importing `../types/headers.js`). Each is mapped to where its JavaScript
-   * would be written, so its declaration is written next to it and imports of it point there.
+   * types, whose JavaScript is never loaded but whose declarations a consumer reads. A source a
+   * bundled entry re-exports whole (`export type * from './types'`) is inlined into the entry's
+   * declaration by the declaration bundler, as module-builder's inlines it, so an import of it
+   * points at the entry's output and the source is not followed. So is the source written where
+   * the types entry goes (`src/types.ts`), which the types entry replaces. Any other is mapped to
+   * where its JavaScript would be written (`types/headers.mjs`), so its declaration is written
+   * there and no shipped declaration imports one that is not shipped.
    *
    * @param inputs - The absolute files declared: the runtime's and the sources it loads.
    * @param emitted - What the compiler emitted, by absolute declaration file.
-   * @returns Each further absolute source mapped to its output path.
+   * @param entryOf - The output of the bundled entry that re-exports all of a source, if any.
+   * @returns The sources to declare and the sources shipped in another file, each mapped to the
+   * output an import of it points at.
    * @throws {Error} When a declaration imports a script outside the source root.
    */
   public async declared(
     inputs: readonly string[],
     emitted: ReadonlyMap<string, string>,
-  ): Promise<Readonly<Record<string, string>>> {
+    entryOf: (source: string) => string | undefined = () => undefined,
+  ): Promise<DeclaredSources> {
     const known = new Set(inputs);
-    const found = await inputs.reduce<Promise<ReadonlyMap<string, string>>>(
+    return inputs.reduce<Promise<DeclaredSources>>(
       async (previous, input) =>
-        this.visitDeclaration(input, emitted, known, await previous),
-      Promise.resolve(new Map<string, string>()),
+        this.visitDeclaration(
+          input,
+          { emitted, known, entryOf },
+          await previous,
+        ),
+      Promise.resolve({ declared: {}, shippedElsewhere: {} }),
     );
-    return Object.fromEntries(found);
   }
 
   /**
    * Adds the sources one emitted declaration imports from outside the runtime, then theirs.
    *
    * @param input - The declared file.
-   * @param emitted - What the compiler emitted, by absolute declaration file.
-   * @param known - The files already declared.
-   * @param outside - The sources found so far.
+   * @param context - What the compiler emitted, the files already declared and the entries.
+   * @param found - The sources found so far.
    * @returns The sources found so far, with these.
    */
   private async visitDeclaration(
     input: string,
-    emitted: ReadonlyMap<string, string>,
-    known: ReadonlySet<string>,
-    outside: ReadonlyMap<string, string>,
-  ): Promise<ReadonlyMap<string, string>> {
-    const text = emitted.get(DeclarationEmit.fileOf(input));
+    context: {
+      readonly emitted: ReadonlyMap<string, string>;
+      readonly known: ReadonlySet<string>;
+      readonly entryOf: (source: string) => string | undefined;
+    },
+    found: DeclaredSources,
+  ): Promise<DeclaredSources> {
+    const text = context.emitted.get(DeclarationEmit.fileOf(input));
     const sources = await this.resolved(
       input,
       text === undefined
         ? []
         : await OutsideSources.relativeImports(text, 'dts'),
     );
-    return sources.reduce<Promise<ReadonlyMap<string, string>>>(
+    return sources.reduce<Promise<DeclaredSources>>(
       async (previous, source) => {
         const sofar = await previous;
-        return known.has(source) || sofar.has(source)
-          ? sofar
-          : this.visitDeclaration(
-              source,
-              emitted,
-              known,
-              new Map([...sofar, [source, this.outputOf(source)]]),
-            );
+        if (
+          context.known.has(source) ||
+          source in sofar.declared ||
+          source in sofar.shippedElsewhere
+        ) {
+          return sofar;
+        }
+        const output = this.outputOf(source);
+        const elsewhere =
+          output === `types${this.options.extension}`
+            ? output
+            : context.entryOf(source);
+        return elsewhere === undefined
+          ? this.visitDeclaration(source, context, {
+              ...sofar,
+              declared: { ...sofar.declared, [source]: output },
+            })
+          : {
+              ...sofar,
+              shippedElsewhere: {
+                ...sofar.shippedElsewhere,
+                [source]: elsewhere,
+              },
+            };
       },
-      Promise.resolve(outside),
+      Promise.resolve(found),
     );
   }
 

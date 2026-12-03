@@ -81,7 +81,11 @@ They are optional peer dependencies of this package.
   `sourceRoot` (`../../utils/headers`), directly or through another, is transpiled the same way and
   written with its declaration at its path in `sourceRoot` (`utils/headers.mjs`,
   `utils/headers.d.mts`), and the runtime's import points at it, as `nuxt-module-build` does. A
-  source reached only for its types (`../types/headers`) gets its declaration alone
+  source reached only for its types is left to the declaration bundler when a bundled entry
+  re-exports all of it (content's `export type * from './types'`): the bundled declaration inlines
+  it, as module-builder's does, and the declarations importing it point at the entry
+  (`../../module.mjs`). An import of `src/types.ts` points at the types entry, which takes its
+  place. Any other such source (`../types/headers`) gets its declaration alone
   (`types/headers.d.mts`), so no shipped declaration imports one that is not shipped. A script
   outside `sourceRoot` fails the build.
 - **Declares the runtime.** Every script and `.vue` file gets a `.d.ts`, emitted in process with

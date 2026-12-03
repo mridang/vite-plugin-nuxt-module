@@ -251,6 +251,37 @@ describe('runtime imports of sources outside the runtime directory', () => {
     );
   }, 60_000);
 
+  it('ships no declaration of a source a bundled entry re-exports whole', async () => {
+    const out = await built({
+      'src/module.ts':
+        'export type * from "./types/options";\nexport default Object.assign((): void => {}, { getMeta: async () => ({ configKey: "mod" }) });\n',
+    });
+    expect(await pathExists(nodePath.join(out, 'types/options.d.mts'))).toBe(
+      false,
+    );
+  }, 60_000);
+
+  it('points a declaration at the bundled entry that re-exports the source it imports', async () => {
+    const out = await built({
+      'src/module.ts':
+        'export type * from "./types/options";\nexport default Object.assign((): void => {}, { getMeta: async () => ({ configKey: "mod" }) });\n',
+    });
+    expect(await output(out, 'runtime/server/limit.d.ts')).toContain(
+      'from "../../module.mjs"',
+    );
+  }, 60_000);
+
+  it('ships no declaration of what only the replaced types source imports', async () => {
+    const out = await built({
+      'src/base.ts': 'export interface Base {\n  n: number;\n}\n',
+      'src/types.ts':
+        'import type { Base } from "./base";\nexport interface Settings { base: Base }\n',
+      'src/runtime/server/settings.ts':
+        'import type { Settings } from "../../types";\nexport const settings = (s: Settings): Settings => s;\n',
+    });
+    expect(await pathExists(nodePath.join(out, 'base.d.mts'))).toBe(false);
+  }, 60_000);
+
   it("writes the sources a component's script imports", async () => {
     const out = await built({
       'src/utils/label.ts': 'export const label = "hello";\n',
