@@ -19,7 +19,7 @@ describe('TypesEntry.declaration', () => {
 
   it("re-exports the module's own ModuleOptions as a type", async () => {
     const text = await TypesEntry.declaration(
-      'export interface ModuleOptions { a: string }\n',
+      'interface ModuleOptions { a: string }\nexport { ModuleOptions };\n',
       './module.mjs',
     );
     expect([
@@ -43,6 +43,39 @@ describe('TypesEntry.declaration', () => {
     ]).toEqual([true, true]);
   });
 
+  it('re-exports the values, then the types, a line each, as module-builder does', async () => {
+    expect(
+      await TypesEntry.declaration(
+        'interface ModuleOptions {}\ninterface RedirectOptions {}\ndeclare const _default: unknown;\nexport { type ModuleOptions, type RedirectOptions, _default as default };\n',
+        './module.mjs',
+      ),
+    ).toBe(
+      "export { default } from './module.mjs'\n\nexport { type ModuleOptions, type RedirectOptions } from './module.mjs'\n",
+    );
+  });
+
+  it('re-exports a type the declaration exports in place', async () => {
+    expect(
+      await TypesEntry.declaration(
+        'export interface ModuleOptions {}\ndeclare const _default: unknown;\nexport { _default as default };\n',
+        './module.mjs',
+      ),
+    ).toBe(
+      "export { default } from './module.mjs'\n\nexport { type ModuleOptions } from './module.mjs'\n",
+    );
+  });
+
+  it('re-exports the names of another package from it, first', async () => {
+    expect(
+      await TypesEntry.declaration(
+        "import { Toc } from '@nuxtjs/mdc';\ninterface ModuleOptions {}\nexport { ModuleOptions, Toc };\n",
+        './module.mjs',
+      ),
+    ).toBe(
+      "export { type Toc } from '@nuxtjs/mdc'\n\nexport { type ModuleOptions } from './module.mjs'\n",
+    );
+  });
+
   it('re-exports star exports from their own module', async () => {
     expect(
       await TypesEntry.declaration(
@@ -55,7 +88,7 @@ describe('TypesEntry.declaration', () => {
 
 describe('TypesEntry.write', () => {
   const MODULE_DECLARATION =
-    'export interface ModuleOptions { a: number }\ndeclare const _default: unknown;\nexport default _default;\n';
+    'interface ModuleOptions { a: number }\ndeclare const _default: unknown;\nexport { type ModuleOptions, _default as default };\n';
 
   it('writes the types entry next to the module', async () => {
     const root = await fixture({ 'dist/module.d.mts': MODULE_DECLARATION });

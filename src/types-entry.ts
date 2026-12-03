@@ -1,31 +1,6 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { parse } from 'vite';
-
-/** An identifier or string literal naming an export. */
-interface ExportName {
-  readonly name?: string;
-  readonly value?: string;
-}
-
-/** A top-level statement of the module declaration, as far as the export scan reads it. */
-interface Statement {
-  readonly type: string;
-  readonly declaration?: {
-    readonly id?: { readonly name?: string } | null;
-    readonly declarations?: readonly {
-      readonly id?: { readonly name?: string };
-    }[];
-  } | null;
-  readonly specifiers?: readonly { readonly exported: ExportName }[];
-  readonly source?: { readonly value: string } | null;
-}
-
-interface Reexport {
-  readonly names: string[];
-  readonly star: boolean;
-  readonly specifier?: string;
-}
+import { DeclarationExports } from './declaration-exports.js';
 
 /** Module exports that extend a Nuxt interface, and where that interface is declared. */
 const HOOKS: readonly {
@@ -72,7 +47,7 @@ export class TypesEntry {
     declaration: string,
     moduleFile: string,
   ): Promise<string> {
-    const { names, reexports } = await TypesEntry.scanExports(declaration);
+    const { names, groups, stars } = await DeclarationExports.read(declaration);
     const declaresOptions = names.has('ModuleOptions');
     const hooks = HOOKS.filter((hook) => names.has(hook.name));
     const schemaImports = declaresOptions ? [] : ['NuxtModule'];
@@ -91,17 +66,15 @@ export class TypesEntry {
       : [
           'export type ModuleOptions = typeof Module extends NuxtModule<infer O> ? Partial<O> : Record<string, any>',
         ];
-    const named = reexports
-      .filter((reexport) => !reexport.star)
+    const named = groups
       .map(
-        (reexport) =>
-          `\nexport { ${reexport.names.map((n) => (n === 'default' ? '' : 'type ') + n).join(', ')} } from '${reexport.specifier ?? moduleFile}'`,
-      );
-    const stars = reexports
-      .filter((reexport) => reexport.star)
-      .map(
-        (reexport) => `\nexport * from '${reexport.specifier ?? moduleFile}'`,
-      );
+        (group) =>
+          `\nexport { ${group.names.map((n) => (n === 'default' ? '' : 'type ') + n).join(', ')} } from '${group.specifier ?? moduleFile}'`,
+      )
+      .join('\n');
+    const starred = stars
+      .map((specifier) => `\nexport * from '${specifier}'`)
+      .join('\n');
     const text = `
   ${schemaImports.length > 0 ? `import type { ${schemaImports.join(', ')} } from '@nuxt/schema'` : ''}
 
@@ -110,8 +83,8 @@ ${moduleImports.length > 0 ? `import type { ${moduleImports.join(', ')} } from '
 ${appShims.length > 0 ? `declare module '#app' {\n${appShims.join('\n')}\n}\n` : ''}
 ${schemaShims.length > 0 ? `declare module '@nuxt/schema' {\n${schemaShims.join('\n')}\n}\n` : ''}
 ${moduleExports.length > 0 ? `\n${moduleExports.join('\n')}` : ''}
-${named.join('')}
-${stars.join('')}
+${named}
+${starred}
 `;
     return `${text.trim().replaceAll(/[\n\r]{3,}/gu, '\n\n')}\n`;
   }
@@ -139,45 +112,5 @@ ${stars.join('')}
       file,
       await TypesEntry.declaration(declaration, `./module${extension}`),
     );
-  }
-
-  /**
-   * The module declaration's exports: every name, and each export statement to re-export.
-   *
-   * @param declaration - The module's declaration.
-   * @returns The names and the re-exports.
-   */
-  private static async scanExports(declaration: string): Promise<{
-    names: Set<string>;
-    reexports: Reexport[];
-  }> {
-    const { program } = await parse('module.ts', declaration, { lang: 'ts' });
-    const statements: unknown = program.body;
-    const reexports = (Array.isArray(statements) ? statements : []).flatMap(
-      (node: Statement): Reexport[] => {
-        if (node.type === 'ExportNamedDeclaration') {
-          const id =
-            node.declaration?.id?.name ??
-            node.declaration?.declarations?.[0]?.id?.name;
-          return [
-            ...(id ? [{ names: [id], star: false }] : []),
-            ...(node.specifiers ?? []).map((s) => ({
-              names: [s.exported.name ?? s.exported.value ?? ''],
-              star: false,
-              ...(node.source ? { specifier: node.source.value } : {}),
-            })),
-          ];
-        }
-        if (node.type === 'ExportDefaultDeclaration') {
-          return [{ names: ['default'], star: false }];
-        }
-        if (node.type === 'ExportAllDeclaration' && node.source) {
-          return [{ names: [], star: true, specifier: node.source.value }];
-        }
-        return [];
-      },
-    );
-    const names = new Set(reexports.flatMap((reexport) => reexport.names));
-    return { names, reexports };
   }
 }

@@ -35,14 +35,14 @@ export default defineConfig({
 
 `vite build` then writes, into `dist/`:
 
-| File                         | What it is                                                                                                                                                        |
-| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `module.mjs`, `module.d.mts` | The module (`src/module.ts`), bundled, with its declarations bundled too.                                                                                         |
-| `<name>.mjs`, `<name>.d.mts` | One per extra `entry`, bundled the same way. Code they share goes to `shared/<package>.[hash].mjs`, a lazily imported module to `chunks/`, as unbuild names them. |
-| `<name>.cjs`, `<name>.d.cts` | With `commonjs`, a CommonJS copy of each bundled entry (only those `exports` gives a `require` target, when it gives any), and its declaration.                   |
-| `runtime/**`                 | The runtime directory (`src/runtime`), **file by file**: the consuming Nuxt app compiles it, so it is never bundled.                                              |
-| `module.json`                | What the module's `getMeta()` returns, plus the package name and version, and what built it.                                                                      |
-| `types.d.mts`                | The type entry (`ModuleOptions`, the hook and runtime config shims), always, as module-builder writes it (`types.d.ts` for `.js`).                                |
+| File                         | What it is                                                                                                                                                                           |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `module.mjs`, `module.d.mts` | The module (`src/module.ts`), bundled, with its declarations bundled too.                                                                                                            |
+| `<name>.mjs`, `<name>.d.mts` | One per extra `entry`, bundled the same way. Code they share goes to `shared/<package>.[hash].mjs`, a lazily imported module to `chunks/`, as unbuild names them.                    |
+| `<name>.cjs`, `<name>.d.cts` | With `commonjs`, a CommonJS copy of each bundled entry (only those `exports` gives a `require` target, when it gives any), and its declaration.                                      |
+| `runtime/**`                 | The runtime directory (`src/runtime`), **file by file**: the consuming Nuxt app compiles it, so it is never bundled.                                                                 |
+| `module.json`                | What the module's `getMeta()` returns, plus the package name and version, and what built it.                                                                                         |
+| `types.d.mts`                | The type entry (`ModuleOptions`, the hook and runtime config shims, a line re-exporting the values and one the types), always, as module-builder writes it (`types.d.ts` for `.js`). |
 
 The options are described [below](#options).
 
@@ -296,7 +296,7 @@ Every concern is a class in a file of its own under `src/`, named after it.
 | `src/prepare.ts`                                                                                                        | `nuxi prepare` in a child process                                                             |
 | `src/runtime-*.ts`, `src/specifier-*.ts`, `src/source-files.ts`, `src/vue-sfc.ts`, `src/sfc-snippets.ts`, `src/sass.ts` | The per-file runtime                                                                          |
 | `src/declarations/`, `src/declaration-emit.ts`, `src/hoisted-types.ts`                                                  | Bundling and emitting declarations, and the type checks                                       |
-| `src/module-outputs.ts`, `src/module-json.ts`, `src/types-entry.ts`                                                     | The steps after the bundle                                                                    |
+| `src/module-outputs.ts`, `src/module-json.ts`, `src/types-entry.ts`, `src/declaration-exports.ts`                       | The steps after the bundle                                                                    |
 | `src/resolve.ts`, `src/exports-map.ts`, `src/package-json.ts`                                                           | Reading manifests and loading tools (TypeScript, Sass, `vue-tsc`) from the module being built |
 
 ## Conformance
