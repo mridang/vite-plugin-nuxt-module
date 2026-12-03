@@ -224,6 +224,19 @@ describe('the Vite config the plugin adds', () => {
     );
   }, 30_000);
 
+  it('prepares a playground the tsconfig extends, as well as the module', async () => {
+    const root = await packageRoot({
+      'src/module.ts': '',
+      'tsconfig.json': '{ "extends": "./playground/.nuxt/tsconfig.json" }',
+      'playground/nuxt.config.ts': 'export default {};',
+      ...fakeNuxtCli,
+    });
+    await configFor(root, { prepare: true });
+    expect(
+      await pathExists(nodePath.join(root, 'playground/.nuxt/tsconfig.json')),
+    ).toBe(true);
+  }, 30_000);
+
   it('adds a CommonJS output next to the ES one with commonjs', async () => {
     const root = await packageRoot();
     const config = await configFor(root, { commonjs: true });

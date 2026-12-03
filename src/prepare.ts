@@ -37,7 +37,7 @@ await runCommand("prepare", [o.root], {
   overrides: {
     ...o.overrides,
     modules: [
-      o.module,
+      ...(o.module ? [o.module] : []),
       (_options, nuxt) => {
         nuxt.hooks.hook("app:templates", (app) => {
           for (const template of app.templates) template.write = true;
@@ -52,7 +52,9 @@ process.exit(0);
 /**
  * `nuxt-module-build prepare` for a module: `nuxi prepare` in its directory with the module
  * installed, which writes its types into the build directory (`.nuxt`) the module's tsconfig
- * extends. It runs in a child process so Nuxt's globals and open handles never reach the build.
+ * extends. Each other Nuxt root the tsconfig extends (`nuxtRoots`) is prepared first, without the
+ * module, since its own config installs what it needs. It runs in a child process so Nuxt's globals
+ * and open handles never reach the build.
  */
 export class ModulePreparation {
   /**
@@ -60,11 +62,14 @@ export class ModulePreparation {
    * @param moduleEntry - The module's source file, relative to `root`.
    * @param output - Where the built module is written (absolute): a stub stands in for it while
    *   the prepare runs, when no build is there yet (see {@link ModuleStub}).
+   * @param nuxtRoots - The other directories (absolute) whose `.nuxt` the tsconfig extends, each
+   *   prepared before the module's own root.
    */
   public constructor(
     private readonly root: string,
     private readonly moduleEntry: string,
     private readonly output?: string,
+    private readonly nuxtRoots: readonly string[] = [],
   ) {}
 
   /**
@@ -92,10 +97,10 @@ export class ModulePreparation {
   }
 
   /**
-   * Runs `nuxi prepare` in a child process.
+   * Runs `nuxi prepare` for each of {@link nuxtRoots}, then for the module's own root.
    *
-   * @returns Nothing once it succeeded.
-   * @throws {Error} When Nuxt is not installed or the prepare fails, with its output.
+   * @returns Nothing once every prepare succeeded.
+   * @throws {Error} When Nuxt is not installed or a prepare fails, with its output.
    */
   private async prepare(): Promise<void> {
     const cli = await this.cli();
@@ -104,17 +109,38 @@ export class ModulePreparation {
         `nuxtModule: prepare needs \`nuxt\` (or \`@nuxt/cli\`) installed in ${this.root}`,
       );
     }
+    await this.nuxtRoots.reduce<Promise<void>>(async (previous, directory) => {
+      await previous;
+      return this.nuxi(cli, directory, undefined);
+    }, Promise.resolve());
+    await this.nuxi(cli, this.root, path.resolve(this.root, this.moduleEntry));
+  }
+
+  /**
+   * Runs `nuxi prepare` for `directory` in a child process.
+   *
+   * @param cli - The `@nuxt/cli` entry to run.
+   * @param directory - The Nuxt root to prepare (absolute).
+   * @param module - The module to install in it, when it is the module's own root.
+   * @returns Nothing once it succeeded.
+   * @throws {Error} When the prepare fails, with its output.
+   */
+  private async nuxi(
+    cli: string,
+    directory: string,
+    module: string | undefined,
+  ): Promise<void> {
     const options = {
       cli: pathToFileURL(cli).href,
-      root: this.root,
-      module: path.resolve(this.root, this.moduleEntry),
+      root: directory,
+      module,
       overrides: PREPARE_OVERRIDES,
     };
     const child = spawn(
       process.execPath,
       ['--input-type=module', '-e', PREPARE_SCRIPT],
       {
-        cwd: this.root,
+        cwd: directory,
         env: { ...process.env, NUXT_MODULE_PREPARE: JSON.stringify(options) },
         stdio: ['ignore', 'pipe', 'pipe'],
       },
@@ -129,7 +155,7 @@ export class ModulePreparation {
     const code = typeof exit === 'number' ? exit : 1;
     const output = `${stdout}${stderr}`;
     if (code !== 0) {
-      throw new Error(`nuxtModule: preparing ${this.root} failed\n${output}`);
+      throw new Error(`nuxtModule: preparing ${directory} failed\n${output}`);
     }
   }
 
