@@ -28,6 +28,9 @@ const PLACEMENT_OPTIONS: ReadonlySet<string> = new Set([
   'outDir',
 ]);
 
+/** A "cannot find module" message about a relative specifier: a file of the output itself. */
+const RELATIVE_SPECIFIER_MESSAGE_PATTERN = /['"]\.\.?\//u;
+
 /**
  * The type checks of a module: what it ships, and its written declarations as a consumer reads
  * them. Declaration emitters report only the errors that stop an emit; a wrong type
@@ -99,7 +102,9 @@ export class TypeChecker {
    * bundler can emit a reference to a name it never declares, which compiles to `any` under
    * `skipLibCheck`. Only errors in the declarations `files` reach inside `outDir` count. Of the
    * declarations written file by file (the runtime's, and those of the sources it imports from
-   * outside it), only an import that does not resolve counts: a consumer reads it as `any`.
+   * outside it), only a relative import that does not resolve counts: a file the output should
+   * hold and does not, which a consumer reads as `any`. Packages and aliases are the consuming
+   * app's to resolve.
    *
    * @param outDir - The output directory.
    * @param files - The absolute declaration files of the entries.
@@ -140,8 +145,15 @@ export class TypeChecker {
         return source
           ? program
               .getSemanticDiagnostics(source)
-              .filter((diagnostic) =>
-                UNRESOLVED_MODULE_CODES.has(diagnostic.code),
+              .filter(
+                (diagnostic) =>
+                  UNRESOLVED_MODULE_CODES.has(diagnostic.code) &&
+                  RELATIVE_SPECIFIER_MESSAGE_PATTERN.test(
+                    ts.flattenDiagnosticMessageText(
+                      diagnostic.messageText,
+                      '\n',
+                    ),
+                  ),
               )
           : [];
       });

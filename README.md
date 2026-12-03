@@ -149,7 +149,8 @@ With `typeCheck: "strict"`, the default, three checks fail the build:
 - **the written declarations** (the bundled entries' and the runtime files they reach), checked as a
   consumer reads them, without `skipLibCheck`, so a declaration that names a type it never declares
   fails here instead of turning into `any` in the consuming app, and every declaration written file
-  by file (the runtime's and the sources' it imports) is checked for imports that do not resolve;
+  by file (the runtime's and the sources' it imports) is checked for relative imports of files the
+  output does not hold;
 - **a runtime import TypeScript cannot resolve** (`#imports` before `nuxi prepare`), whose types the
   runtime's declarations would lose.
 

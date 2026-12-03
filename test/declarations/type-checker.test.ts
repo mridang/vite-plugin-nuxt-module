@@ -260,6 +260,26 @@ describe('TypeChecker.declarationErrors', () => {
     ).toEqual([expect.stringMatching(DIST_HEADERS_TS2307_ERROR_PATTERN)]);
   });
 
+  it('leaves a package a declaration written file by file imports to the consuming app', async () => {
+    const root = await fixture({
+      'package.json': '{}',
+      'tsconfig.json': FIXTURE_TSCONFIG,
+      'dist/index.d.mts': 'export type I = number;\n',
+      'dist/runtime/x.d.ts':
+        'import type { D } from "#app-alias/database";\nexport type T = D;\n',
+    });
+    expect(
+      await new TypeChecker(
+        root,
+        path.join(root, 'tsconfig.json'),
+      ).declarationErrors(
+        path.join(root, 'dist'),
+        [path.join(root, 'dist/index.d.mts')],
+        [path.join(root, 'dist/runtime/x.d.ts')],
+      ),
+    ).toEqual([]);
+  });
+
   it('leaves the other errors of a declaration written file by file to it', async () => {
     const root = await fixture({
       'package.json': '{}',
