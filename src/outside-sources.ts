@@ -1,5 +1,6 @@
 import path from 'node:path';
 
+import { DeclarationEmit } from './declaration-emit.js';
 import { SCRIPT_RE } from './runtime-importers.js';
 import { DECLARATION_RE, SourceFile } from './source-files.js';
 import { SpecifierEdits } from './specifier-edits.js';
@@ -28,8 +29,10 @@ export interface OutsideSourcesOptions {
  * what `nuxt-module-build` writes for them. Without them the runtime's import of
  * `../../utils/headers` dangles in the consuming app. Only imports the transpiled code keeps are
  * followed: a source reached through type-only imports is never loaded, so neither is it written,
- * as `nuxt-module-build` writes none. Bundled entries are left out (an import of one points at its
- * output), and so is anything that is not a script.
+ * as `nuxt-module-build` writes none. What the declarations import is followed apart
+ * ({@link OutsideSources.declared}): a source only they reach ships its declaration alone. Bundled
+ * entries are left out (an import of one points at its output), and so is anything that is not a
+ * script.
  */
 export class OutsideSources {
   /**
@@ -60,6 +63,93 @@ export class OutsideSources {
   }
 
   /**
+   * The sources outside the runtime that the emitted declarations of `inputs` import, directly or
+   * through one another, and that `inputs` leave out: sources the runtime reaches only for their
+   * types, whose JavaScript is never loaded but whose declarations a consumer reads
+   * (`utils/headers.d.mts` importing `../types/headers.js`). Each is mapped to where its JavaScript
+   * would be written, so its declaration is written next to it and imports of it point there.
+   *
+   * @param inputs - The absolute files declared: the runtime's and the sources it loads.
+   * @param emitted - What the compiler emitted, by absolute declaration file.
+   * @returns Each further absolute source mapped to its output path.
+   * @throws {Error} When a declaration imports a script outside the source root.
+   */
+  public async declared(
+    inputs: readonly string[],
+    emitted: ReadonlyMap<string, string>,
+  ): Promise<Readonly<Record<string, string>>> {
+    const known = new Set(inputs);
+    const found = await inputs.reduce<Promise<ReadonlyMap<string, string>>>(
+      async (previous, input) =>
+        this.visitDeclaration(input, emitted, known, await previous),
+      Promise.resolve(new Map<string, string>()),
+    );
+    return Object.fromEntries(found);
+  }
+
+  /**
+   * Adds the sources one emitted declaration imports from outside the runtime, then theirs.
+   *
+   * @param input - The declared file.
+   * @param emitted - What the compiler emitted, by absolute declaration file.
+   * @param known - The files already declared.
+   * @param outside - The sources found so far.
+   * @returns The sources found so far, with these.
+   */
+  private async visitDeclaration(
+    input: string,
+    emitted: ReadonlyMap<string, string>,
+    known: ReadonlySet<string>,
+    outside: ReadonlyMap<string, string>,
+  ): Promise<ReadonlyMap<string, string>> {
+    const text = emitted.get(DeclarationEmit.fileOf(input));
+    const sources = await this.resolved(
+      input,
+      text === undefined
+        ? []
+        : await OutsideSources.relativeImports(text, 'dts'),
+    );
+    return sources.reduce<Promise<ReadonlyMap<string, string>>>(
+      async (previous, source) => {
+        const sofar = await previous;
+        return known.has(source) || sofar.has(source)
+          ? sofar
+          : this.visitDeclaration(
+              source,
+              emitted,
+              known,
+              new Map([...sofar, [source, this.outputOf(source)]]),
+            );
+      },
+      Promise.resolve(outside),
+    );
+  }
+
+  /**
+   * The outside scripts `specifiers` of `importer` resolve to.
+   *
+   * @param importer - The importing file.
+   * @param specifiers - Its relative specifiers.
+   * @returns The absolute sources, those that are not outside scripts left out.
+   */
+  private async resolved(
+    importer: string,
+    specifiers: readonly string[],
+  ): Promise<readonly string[]> {
+    const sources = await Promise.all(
+      specifiers.map(async (specifier) =>
+        new SourceFile(
+          path.resolve(path.dirname(importer), specifier),
+        ).source(),
+      ),
+    );
+    return sources.filter(
+      (source): source is string =>
+        source !== undefined && this.isOutsideScript(source),
+    );
+  }
+
+  /**
    * Adds what one module imports from outside the runtime, then what those sources import.
    *
    * @param importer - The importing file.
@@ -72,18 +162,14 @@ export class OutsideSources {
     code: string,
     outside: ReadonlyMap<string, string>,
   ): Promise<ReadonlyMap<string, string>> {
-    const specifiers = await OutsideSources.relativeImports(code);
-    const sources = await Promise.all(
-      specifiers.map(async (specifier) =>
-        new SourceFile(
-          path.resolve(path.dirname(importer), specifier),
-        ).source(),
-      ),
+    const sources = await this.resolved(
+      importer,
+      await OutsideSources.relativeImports(code, 'js'),
     );
     return sources.reduce<Promise<ReadonlyMap<string, string>>>(
       async (previous, source) => {
         const sofar = await previous;
-        if (!source || !this.isOutsideScript(source) || sofar.has(source)) {
+        if (sofar.has(source)) {
           return sofar;
         }
         const next = new Map([...sofar, [source, this.outputOf(source)]]);
@@ -135,15 +221,17 @@ export class OutsideSources {
   }
 
   /**
-   * The relative specifiers JavaScript imports or re-exports.
+   * The relative specifiers a module imports or re-exports.
    *
-   * @param code - The JavaScript.
+   * @param code - The module: JavaScript, or a declaration.
+   * @param lang - Which of the two it is.
    * @returns The specifiers, without a query or hash.
    */
   private static async relativeImports(
     code: string,
+    lang: 'js' | 'dts',
   ): Promise<readonly string[]> {
-    const specifiers = await new SpecifierEdits(code, 'js').specifiers();
+    const specifiers = await new SpecifierEdits(code, lang).specifiers();
     return specifiers
       .filter((specifier) => RELATIVE_SPECIFIER_PATTERN.test(specifier))
       .map(

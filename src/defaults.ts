@@ -104,5 +104,10 @@ export const RUNTIME_OUT_DIR = 'runtime';
 /** The directory `nuxi prepare` writes a module's generated types and tsconfig into. */
 export const NUXT_BUILD_DIR = '.nuxt';
 
+/** TypeScript's "cannot find module" diagnostics: an import a declaration would lose to `any`. */
+export const UNRESOLVED_MODULE_CODES: ReadonlySet<number> = new Set([
+  2307, 2792,
+]);
+
 /** The warning code of a package bundled into the module without being one of its dependencies. */
 export const IMPLICIT_DEPENDENCY = 'NUXT_IMPLICIT_DEPENDENCY';

@@ -1,6 +1,9 @@
 import path from 'node:path';
 
-import { CONSUMER_COMPILER_OPTIONS } from '../defaults.js';
+import {
+  CONSUMER_COMPILER_OPTIONS,
+  UNRESOLVED_MODULE_CODES,
+} from '../defaults.js';
 import { PackageResolver } from '../resolve.js';
 import { Tsconfig } from '../tsconfig.js';
 import { AppTypes } from './app-types.js';
@@ -94,17 +97,21 @@ export class TypeChecker {
   /**
    * The type errors of written declaration files, checked without `skipLibCheck`: a declaration
    * bundler can emit a reference to a name it never declares, which compiles to `any` under
-   * `skipLibCheck`. Only errors in the declarations `files` reach inside `outDir` count.
+   * `skipLibCheck`. Only errors in the declarations `files` reach inside `outDir` count. Of the
+   * declarations written file by file (the runtime's, and those of the sources it imports from
+   * outside it), only an import that does not resolve counts: a consumer reads it as `any`.
    *
    * @param outDir - The output directory.
    * @param files - The absolute declaration files of the entries.
+   * @param perFile - The absolute declaration files written file by file.
    * @returns The errors, formatted relative to the module's directory.
    */
   public async declarationErrors(
     outDir: string,
     files: readonly string[],
+    perFile: readonly string[] = [],
   ): Promise<readonly string[]> {
-    if (files.length === 0) {
+    if (files.length === 0 && perFile.length === 0) {
       return [];
     }
     const ts = await this.compiler();
@@ -118,7 +125,7 @@ export class TypeChecker {
       skipLibCheck: false,
     };
     const program = ts.createProgram(
-      [...files, ...AppTypes.ambient(project)],
+      [...files, ...perFile, ...AppTypes.ambient(project)],
       options,
     );
     const written = new Set(
@@ -126,10 +133,22 @@ export class TypeChecker {
         (file) => !path.relative(path.resolve(outDir), file).startsWith('..'),
       ),
     );
-    return this.errors(
-      ts,
-      ProgramFiles.diagnostics(program, written, { declaration: false }),
-    );
+    const unresolved = perFile
+      .filter((file) => !written.has(file))
+      .flatMap((file) => {
+        const source = program.getSourceFile(file);
+        return source
+          ? program
+              .getSemanticDiagnostics(source)
+              .filter((diagnostic) =>
+                UNRESOLVED_MODULE_CODES.has(diagnostic.code),
+              )
+          : [];
+      });
+    return this.errors(ts, [
+      ...ProgramFiles.diagnostics(program, written, { declaration: false }),
+      ...unresolved,
+    ]);
   }
 
   /**

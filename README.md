@@ -78,10 +78,12 @@ They are optional peer dependencies of this package.
   (`_partials` are skipped), hand-written `.d.ts` files ship as written, and everything else is
   copied. Tests and stories (`*.test.*`, `*.spec.*`, `__tests__`, `*.stories.*`) are left out.
 - **Ships what the runtime imports from outside it.** A script the runtime imports from elsewhere in
-  `sourceRoot` (`../../utils/headers`), directly or through another, type-only imports included, is
-  transpiled the same way and written with its declaration at its path in `sourceRoot`
-  (`utils/headers.mjs`, `utils/headers.d.mts`), and the runtime's import points at it, as
-  `nuxt-module-build` does. A script outside `sourceRoot` fails the build.
+  `sourceRoot` (`../../utils/headers`), directly or through another, is transpiled the same way and
+  written with its declaration at its path in `sourceRoot` (`utils/headers.mjs`,
+  `utils/headers.d.mts`), and the runtime's import points at it, as `nuxt-module-build` does. A
+  source reached only for its types (`../types/headers`) gets its declaration alone
+  (`types/headers.d.mts`), so no shipped declaration imports one that is not shipped. A script
+  outside `sourceRoot` fails the build.
 - **Declares the runtime.** Every script and `.vue` file gets a `.d.ts`, emitted in process with
   the module's tsconfig. A declaration TypeScript cannot emit fails the build, and so does an import
   it cannot resolve (it would turn into `any`). `#app` becomes `nuxt/app`, which any resolver finds.
@@ -146,7 +148,8 @@ With `typeCheck: "strict"`, the default, three checks fail the build:
   imports (tests, a playground, docs) are not checked;
 - **the written declarations** (the bundled entries' and the runtime files they reach), checked as a
   consumer reads them, without `skipLibCheck`, so a declaration that names a type it never declares
-  fails here instead of turning into `any` in the consuming app;
+  fails here instead of turning into `any` in the consuming app, and every declaration written file
+  by file (the runtime's and the sources' it imports) is checked for imports that do not resolve;
 - **a runtime import TypeScript cannot resolve** (`#imports` before `nuxi prepare`), whose types the
   runtime's declarations would lose.
 

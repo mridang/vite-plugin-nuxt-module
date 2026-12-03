@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { searchForWorkspaceRoot } from 'vite';
 
-import { NUXT_TYPE_CHECK } from './defaults.js';
+import { NUXT_TYPE_CHECK, UNRESOLVED_MODULE_CODES } from './defaults.js';
 import { DeclarationEmit } from './declaration-emit.js';
 import { GlobalAliases } from './declarations/global-aliases.js';
 import { TypeCheckReport } from './declarations/type-check-report.js';
@@ -14,14 +14,12 @@ import { PackageResolver } from './resolve.js';
 import { RuntimeDeclarationFiles } from './runtime-declaration-files.js';
 import { Tsconfig } from './tsconfig.js';
 import type { TypeCheck } from './defaults.js';
+import type { OutsideSources } from './outside-sources.js';
 import type { TypeCheckWarn } from './declarations/type-check-report.js';
 import type { SpecifierScope } from './specifier-rewriter.js';
 import type TS from 'typescript';
 
 const DECLARATION_FILE_PATTERN = /\.d\.[cm]?ts$/u;
-
-/** TypeScript's "cannot find module" diagnostics: an import whose types a declaration would lose to `any`. */
-const UNRESOLVED_MODULE_CODES: ReadonlySet<number> = new Set([2307, 2792]);
 
 /** What the runtime declaration step needs. */
 export interface RuntimeDeclarationsOptions {
@@ -30,6 +28,8 @@ export interface RuntimeDeclarationsOptions {
   readonly outDir: string;
   readonly tsconfig?: string;
   readonly scope: SpecifierScope;
+  /** Finds the sources only the declarations reach, which then ship their declarations alone. */
+  readonly outside?: OutsideSources;
   /** How an import TypeScript cannot resolve is reported (default `strict`: it fails the build). */
   readonly typeCheck?: TypeCheck;
   /** Where `typeCheck: "warn"` reports it (default the console). */
@@ -41,8 +41,9 @@ export interface RuntimeDeclarationsOptions {
  * scripts (`.js` included) and `.vue` files, read through `vue-tsc`, with the ambient declarations
  * the tsconfig compiles with. A declaration the compiler cannot emit fails the build, and so does an
  * import it cannot resolve (`#imports` before `prepare`), unless `typeCheck` relaxes that. Relative
- * specifiers then get explicit extensions and `#app` imports become `nuxt/app`. A declaration that
- * names the build machine's paths fails the build too.
+ * specifiers then get explicit extensions and `#app` imports become `nuxt/app`. A source outside
+ * the runtime that only a declaration imports ships its declaration too, so no shipped declaration
+ * imports one that is not. A declaration that names the build machine's paths fails the build too.
  */
 export class RuntimeDeclarations {
   /**
@@ -110,11 +111,15 @@ export class RuntimeDeclarations {
         `nuxtModule: cannot emit declarations for the runtime:\n${ts.formatDiagnostics(failures, host)}`,
       );
     }
+    const declared = o.outside ? await o.outside.declared(inputs, written) : {};
     const files = new RuntimeDeclarationFiles(
-      o,
+      {
+        ...o,
+        scope: { ...o.scope, entries: { ...declared, ...o.scope.entries } },
+      },
       new GlobalAliases(ts, program),
     );
-    const shipped = await inputs.reduce<
+    const shipped = await [...inputs, ...Object.keys(declared)].reduce<
       Promise<readonly (readonly [string, string])[]>
     >(
       async (previous, input) => [

@@ -20,6 +20,8 @@ const FX_PATTERN = /^fx($|\/)/u;
 const STYLES_CONST_PATTERN =
   /const (\w+): \{\s*readonly \[key: string\]: string;?\s*\};[\s\S]*\1 as styles/u;
 const OWN_CODE_PATTERN = /OWN_CODE: careful/u;
+const UNRESOLVED_HEADERS_PATTERN =
+  /dist\/utils\/headers\.d\.mts\(1,\d+\): error TS2307/u;
 
 /** Writes the bundled declarations of `src/index.ts` of a fixture into its `dist`. */
 const emit = async (
@@ -183,6 +185,17 @@ describe('BundledDeclarations.emit', () => {
     await expect(emit(root, [DEP_PATTERN])).rejects.toThrow(
       MISSING_NAMESPACE_PATTERN,
     );
+  }, 60_000);
+
+  it('fails when a declaration written file by file imports one that is not shipped', async () => {
+    const root = await fixture({
+      'package.json': JSON.stringify({ name: 'fx', type: 'module' }),
+      'tsconfig.json': FIXTURE_TSCONFIG,
+      'src/index.ts': 'export const a = 1;\n',
+      'dist/utils/headers.d.mts':
+        'import type { H } from "../types/headers.js";\nexport type T = H;\n',
+    });
+    await expect(emit(root)).rejects.toThrow(UNRESOLVED_HEADERS_PATTERN);
   }, 60_000);
 
   it('types a string-valued asset import instead of importing a file that is not shipped', async () => {
