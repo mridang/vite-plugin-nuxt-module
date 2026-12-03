@@ -1,6 +1,6 @@
 import path from 'node:path';
 
-import { NUXT_BUILD_DIR } from '../defaults.js';
+import { NUXT_BUILD_DIR, UNRESOLVED_MODULE_CODES } from '../defaults.js';
 import type { TS } from '../tsconfig.js';
 import type { Diagnostic, ParsedCommandLine } from 'typescript';
 
@@ -14,9 +14,6 @@ const CONFLICTING_PROPERTY_CODE = 2717;
 
 /** A declaration of `@nuxt/schema` itself, wherever it is installed. */
 const NUXT_SCHEMA_PATTERN = /[\\/]node_modules[\\/]@nuxt[\\/]schema[\\/]/u;
-
-/** TypeScript's "cannot find module" diagnostics. */
-const UNRESOLVED_MODULE_CODES: ReadonlySet<number> = new Set([2307, 2792]);
 
 /**
  * The types a consuming Nuxt app supplies to a module, which the module's type checks take as

@@ -11,6 +11,8 @@ import type { CompilerOverrides } from '../../src/declarations/type-checker.js';
 const INDEX_TS2322_ERROR_PATTERN = /^src\/index\.ts\(1,14\): error TS2322/u;
 const TS2688_PATTERN = /TS2688/u;
 const DIST_TS2503_ERROR_PATTERN = /dist\/index\.d\.mts\(1,17\): error TS2503/u;
+const DIST_HEADERS_TS2307_ERROR_PATTERN =
+  /dist\/utils\/headers\.d\.mts\(1,\d+\): error TS2307/u;
 
 /** The compiler options of {@link FIXTURE_TSCONFIG}. */
 const fixtureTsconfig: unknown = JSON.parse(FIXTURE_TSCONFIG);
@@ -234,6 +236,65 @@ describe('TypeChecker.declarationErrors', () => {
         path.join(root, 'tsconfig.json'),
         path.join(root, 'dist'),
         [path.join(root, 'dist/index.d.mts')],
+      ),
+    ).toEqual([]);
+  });
+
+  it('reports an import a declaration written file by file cannot resolve', async () => {
+    const root = await fixture({
+      'package.json': '{}',
+      'tsconfig.json': FIXTURE_TSCONFIG,
+      'dist/index.d.mts': 'export type I = number;\n',
+      'dist/utils/headers.d.mts':
+        'import type { H } from "../types/headers.js";\nexport type T = H;\n',
+    });
+    expect(
+      await new TypeChecker(
+        root,
+        path.join(root, 'tsconfig.json'),
+      ).declarationErrors(
+        path.join(root, 'dist'),
+        [path.join(root, 'dist/index.d.mts')],
+        [path.join(root, 'dist/utils/headers.d.mts')],
+      ),
+    ).toEqual([expect.stringMatching(DIST_HEADERS_TS2307_ERROR_PATTERN)]);
+  });
+
+  it('leaves a package a declaration written file by file imports to the consuming app', async () => {
+    const root = await fixture({
+      'package.json': '{}',
+      'tsconfig.json': FIXTURE_TSCONFIG,
+      'dist/index.d.mts': 'export type I = number;\n',
+      'dist/runtime/x.d.ts':
+        'import type { D } from "#app-alias/database";\nexport type T = D;\n',
+    });
+    expect(
+      await new TypeChecker(
+        root,
+        path.join(root, 'tsconfig.json'),
+      ).declarationErrors(
+        path.join(root, 'dist'),
+        [path.join(root, 'dist/index.d.mts')],
+        [path.join(root, 'dist/runtime/x.d.ts')],
+      ),
+    ).toEqual([]);
+  });
+
+  it('leaves the other errors of a declaration written file by file to it', async () => {
+    const root = await fixture({
+      'package.json': '{}',
+      'tsconfig.json': FIXTURE_TSCONFIG,
+      'dist/index.d.mts': 'export type I = number;\n',
+      'dist/runtime/x.d.ts': 'export type A = missing_ns.B;\n',
+    });
+    expect(
+      await new TypeChecker(
+        root,
+        path.join(root, 'tsconfig.json'),
+      ).declarationErrors(
+        path.join(root, 'dist'),
+        [path.join(root, 'dist/index.d.mts')],
+        [path.join(root, 'dist/runtime/x.d.ts')],
       ),
     ).toEqual([]);
   });

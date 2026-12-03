@@ -51,7 +51,7 @@ export interface RuntimeOptions {
  * stripped and their Sass compiled, Sass stylesheets compiled to CSS (partials skipped),
  * hand-written declarations shipped with their imports rewritten, everything else copied; the
  * sources the runtime imports from outside its directory next to the entries; then, with `dts`,
- * the declarations.
+ * the declarations, with those of the outside sources only they import.
  */
 export class RuntimeBuild {
   /**
@@ -80,14 +80,15 @@ export class RuntimeBuild {
         .filter((file) => !DECLARATION_RE.test(file))
         .map((file) => path.join(o.runtimeDir, file)),
     );
-    const outside = await new OutsideSources(
+    const sources = new OutsideSources(
       {
         ...o,
         sourceRoot: o.sourceRoot ?? path.join(o.root, SOURCE_ROOT),
         siblings: (o.siblings ?? []).map((tree) => tree.directory),
       },
       transpiler,
-    ).collect(importers);
+    );
+    const outside = await sources.collect(importers);
     const scope: SpecifierScope = {
       runtimeDir: o.runtimeDir,
       out: o.outSubdir ?? RUNTIME_OUT_DIR,
@@ -118,7 +119,7 @@ export class RuntimeBuild {
       Promise.resolve(),
     );
     if (o.dts) {
-      await new RuntimeDeclarations({ ...o, scope }).emit(
+      await new RuntimeDeclarations({ ...o, scope, outside: sources }).emit(
         [
           ...files
             .filter(

@@ -230,12 +230,25 @@ describe('runtime imports of sources outside the runtime directory', () => {
     );
   }, 60_000);
 
-  it('writes nothing for a source the runtime reaches only through type imports', async () => {
+  it('writes no JavaScript for a source the runtime reaches only through type imports', async () => {
     const out = await built();
-    expect([
-      await pathExists(nodePath.join(out, 'types/options.mjs')),
-      await pathExists(nodePath.join(out, 'types/options.d.mts')),
-    ]).toEqual([false, false]);
+    expect(await pathExists(nodePath.join(out, 'types/options.mjs'))).toBe(
+      false,
+    );
+  }, 60_000);
+
+  it('declares a source the runtime reaches only through type imports', async () => {
+    const out = await built();
+    expect(await output(out, 'types/options.d.mts')).toContain(
+      'export interface Options',
+    );
+  }, 60_000);
+
+  it('points a declaration at the declaration of a source it imports only for its types', async () => {
+    const out = await built();
+    expect(await output(out, 'runtime/server/limit.d.ts')).toContain(
+      'from "../../types/options.mjs"',
+    );
   }, 60_000);
 
   it("writes the sources a component's script imports", async () => {

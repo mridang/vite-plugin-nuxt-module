@@ -10,6 +10,8 @@ import {
 } from '../defaults.js';
 import { isRecord } from '../is-record.js';
 import { BuildPathGuard } from '../no-build-paths.js';
+import { DECLARATION_RE } from '../source-files.js';
+import { walk } from '../walk.js';
 import { WarningPolicy } from '../warning-policy.js';
 import { AssetDeclarations } from './asset-declarations.js';
 import { CommonjsDefault } from './commonjs-default.js';
@@ -26,7 +28,8 @@ export type { BundledTypesOptions } from './bundled-types-options.js';
 /**
  * One bundled declaration file per entry and extension, written with `rolldown-plugin-dts` (the
  * engine `tsdown` uses). The sources are type-checked first and the written entry declarations
- * after, as a consumer reads them; `typeCheck` relaxes both, and the declarations are written
+ * after, as a consumer reads them, with every declaration written file by file checked for imports
+ * that do not resolve; `typeCheck` relaxes both, and the declarations are written
  * either way. A package that imports its own name has the self-reference mapped to its sources.
  */
 export class BundledDeclarations {
@@ -109,10 +112,14 @@ export class BundledDeclarations {
       },
       Promise.resolve([]),
     );
+    const outputs = await walk(o.outDir);
+    const declarations = outputs
+      .filter((file) => DECLARATION_RE.test(file))
+      .map((file) => path.join(o.outDir, file));
     const errors =
       typeCheck === 'off'
         ? []
-        : await checker.declarationErrors(o.outDir, written);
+        : await checker.declarationErrors(o.outDir, written, declarations);
     if (errors.length > 0) {
       report.report(
         `declarations: the written declarations have ${errors.length} type error(s):\n${errors.join('\n')}`,
