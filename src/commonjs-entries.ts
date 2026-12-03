@@ -5,8 +5,10 @@ import { ExportsMap } from './exports-map.js';
 import { posixPath } from './posix-path.js';
 
 /**
- * The bundled entries a package writes as CommonJS: those its `exports` map gives a `require`
- * target at `<outDir>/<name>.cjs`. `@nuxt/module-builder` writes no other CommonJS file for them.
+ * The bundled entries a package writes as CommonJS. When its `exports` map gives some entries a
+ * `require` target at `<outDir>/<name>.cjs`, those are the only ones written. When it gives none,
+ * every entry is written, as `@nuxt/module-builder` writes them with `rollup.emitCJS` (a package
+ * whose build sets it, such as turnstile, names no `require` target).
  */
 export class CommonjsEntries {
   /**
@@ -19,15 +21,20 @@ export class CommonjsEntries {
   ) {}
 
   /**
-   * The entries, among `names`, that the exports map requires.
+   * The entries, among `names`, written as CommonJS.
    *
    * @param names - The bundled entries' output names.
-   * @returns The names of those with a `require` target, in the order given.
+   * @returns The names of those with a `require` target, or all of them when the exports map names
+   * no `require` target at all, in the order given.
    */
   public of(names: readonly string[]): readonly string[] {
-    const required = new Set(new ExportsMap(this.exportsField).requireFiles());
+    const required = new ExportsMap(this.exportsField).requireFiles();
+    if (required.length === 0) {
+      return names;
+    }
+    const targets = new Set(required);
     return names.filter((name) =>
-      required.has(
+      targets.has(
         posixPath(path.posix.join(this.outDir, `${name}${COMMONJS_EXTENSION}`)),
       ),
     );

@@ -62,6 +62,7 @@ describe('ExportsMap.requireFiles', () => {
       ['dist/module.cjs', 'dist/index.cjs'],
     ],
     ['no require condition', { import: './dist/module.mjs' }, []],
+    ['a plain string target', { '.': './dist/module.mjs' }, []],
   ])('lists the files of %s', (_label, exportsField, expected) => {
     expect(new ExportsMap(exportsField).requireFiles()).toEqual(expected);
   });

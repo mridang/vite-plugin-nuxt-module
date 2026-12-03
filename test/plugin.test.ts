@@ -243,12 +243,15 @@ describe('the Vite config the plugin adds', () => {
     ).toEqual(['es', 'cjs']);
   });
 
-  it('adds no CommonJS output with commonjs when the exports map requires no entry', async () => {
+  it('adds a CommonJS output for every entry with commonjs when no exports entry requires one', async () => {
     const root = await packageRoot();
     const config = await configFor(root, { commonjs: true });
-    expect(config.build?.lib).toEqual(
-      expect.objectContaining({ formats: ['es'] }),
-    );
+    const outputs = config.build?.rolldownOptions?.output;
+    expect(
+      (Array.isArray(outputs) ? outputs : [outputs]).map(
+        (rolldownOutput) => rolldownOutput?.format,
+      ),
+    ).toEqual(['es', 'cjs']);
   });
 
   it('needs no tsconfig for a build without declarations', async () => {
@@ -480,6 +483,26 @@ describe('nuxtModule CommonJS entries', () => {
         (file) => distribution.includes(file),
       ),
     ).toEqual(['module.cjs', 'module.d.cts']);
+  }, 60_000);
+
+  it('writes every entry as CommonJS when the exports map names no require target', async () => {
+    const root = await fixture({
+      ...files,
+      'package.json': JSON.stringify({
+        name: 'mod',
+        type: 'module',
+        exports: {
+          '.': { types: './dist/types.d.mts', import: './dist/module.mjs' },
+        },
+      }),
+    });
+    await buildFixture(root, { entry, commonjs: true });
+    const distribution = await readdir(nodePath.join(root, 'dist'));
+    expect(
+      ['index.cjs', 'index.d.cts', 'module.cjs', 'module.d.cts'].filter(
+        (file) => distribution.includes(file),
+      ),
+    ).toEqual(['index.cjs', 'index.d.cts', 'module.cjs', 'module.d.cts']);
   }, 60_000);
 
   it('exports a module with only a default export as module.exports in its CommonJS build', async () => {

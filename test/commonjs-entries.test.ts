@@ -14,9 +14,12 @@ describe('CommonjsEntries.of', () => {
     expect(entries.of(['module', 'index'])).toEqual(['module']);
   });
 
-  it('keeps none when the exports map names no require target', () => {
+  it('keeps every entry when the exports map names no require target', () => {
     expect(
-      new CommonjsEntries({ '.': './dist/module.mjs' }, 'dist').of(['module']),
-    ).toEqual([]);
+      new CommonjsEntries({ '.': './dist/module.mjs' }, 'dist').of([
+        'module',
+        'index',
+      ]),
+    ).toEqual(['module', 'index']);
   });
 });
