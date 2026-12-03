@@ -12,6 +12,7 @@ import { isRecord } from '../is-record.js';
 import { BuildPathGuard } from '../no-build-paths.js';
 import { WarningPolicy } from '../warning-policy.js';
 import { AssetDeclarations } from './asset-declarations.js';
+import { CommonjsDefault } from './commonjs-default.js';
 import { DeclarationFinisher } from './rendered.js';
 import { SelfReference } from './self-reference.js';
 import { TypeCheckReport } from './type-check-report.js';
@@ -121,10 +122,10 @@ export class BundledDeclarations {
 
   /**
    * The declaration bundle of the entries. The CommonJS declarations (`.d.cts`) are a bundle of
-   * their own: an entry whose only export is its default declares it as `export =`, the
-   * `module.exports` of its CommonJS build. `@nuxt/module-builder` also writes `export =` next to
-   * other exports, which TypeScript rejects (TS2309), so an entry with other exports keeps
-   * `export default`.
+   * their own: an entry whose only value export is its default declares it as `export =`, the
+   * `module.exports` of its CommonJS build, with any type exports on a namespace merged with it
+   * (see {@link CommonjsDefault}). An entry with other value exports keeps `export default`, as
+   * its CommonJS build sets `exports.default`.
    *
    * @param compilerOptions - The compiler options the declarations are emitted under.
    * @param commonjs - Whether the bundle is the CommonJS declarations'.
@@ -147,6 +148,7 @@ export class BundledDeclarations {
         AssetDeclarations.plugin(),
         BuildPathGuard.plugin(() => o.root) as RolldownPlugin,
         new DeclarationFinisher().plugin(),
+        ...(commonjs ? [CommonjsDefault.plugin()] : []),
         dts({
           emitDtsOnly: true,
           tsconfig: o.tsconfig,
