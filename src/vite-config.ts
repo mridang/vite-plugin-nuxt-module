@@ -75,7 +75,9 @@ export class ViteConfig {
    * One output of the bundle: entries named `<name><extension>`, chunks as unbuild names them. A
    * Vite SSR build names entries `[name].js` whatever `lib.fileName` says, so the names are set
    * here. The CommonJS output exports a module with only a default export as `module.exports`,
-   * as `@nuxt/module-builder`'s does.
+   * as `@nuxt/module-builder`'s does. Like its output, the bundle keeps legal comments and pure
+   * annotations but not the JSDoc of inlined code, whose `@typedef`s TypeScript would otherwise
+   * read from the JavaScript entry.
    *
    * @param format - The output format.
    * @param extension - The extension of its files.
@@ -94,6 +96,7 @@ export class ViteConfig {
       entryFileNames: (chunk: { name: string }) => `${chunk.name}${extension}`,
       exports: exportMode,
       topLevelVar: false,
+      comments: { legal: true, annotation: true, jsdoc: false },
       chunkFileNames: chunks.fileNames(extension),
     };
   }
