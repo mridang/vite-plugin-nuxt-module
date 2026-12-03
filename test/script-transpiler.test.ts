@@ -36,6 +36,32 @@ describe('ScriptTranspiler.transpile', () => {
     },
   );
 
+  it('applies the tsconfig it is given by path, not the nearest one', async () => {
+    const root = await fixture({
+      'tsconfig.json': JSON.stringify({
+        compilerOptions: { useDefineForClassFields: true },
+      }),
+      'tsconfig.lib.json': JSON.stringify({
+        compilerOptions: { useDefineForClassFields: false },
+      }),
+      'src/a.ts': 'export class A {\n  x = 1;\n}\n',
+    });
+    expect(
+      await new ScriptTranspiler(
+        nodePath.join(root, 'tsconfig.lib.json'),
+      ).transpile(nodePath.join(root, 'src/a.ts')),
+    ).toContain('this.x = 1');
+  });
+
+  it('fails on a script that does not parse, naming it', async () => {
+    const root = await fixture({ 'src/a.ts': 'export const = 1;\n' });
+    await expect(
+      new ScriptTranspiler(undefined).transpile(
+        nodePath.join(root, 'src/a.ts'),
+      ),
+    ).rejects.toThrow(`cannot transpile ${nodePath.join(root, 'src/a.ts')}`);
+  });
+
   it('copies plain JavaScript as it is', async () => {
     const root = await fixture({ 'src/a.js': 'export const a = 1 ;\n' });
     expect(
