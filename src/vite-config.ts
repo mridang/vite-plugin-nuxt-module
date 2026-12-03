@@ -35,6 +35,7 @@ export class ViteConfig {
     outcome: BuildOutcome,
   ): Promise<UserConfig> {
     const { options: o, user } = this;
+    const commonjs = o.commonjsEntries.length > 0;
     const policy = new WarningPolicy(o.allowWarnings, outcome);
     const tsconfig = await Tsconfig.locate(o.root, o.tsconfig);
     return {
@@ -51,13 +52,13 @@ export class ViteConfig {
         minify: user.build?.minify ?? false,
         lib: {
           entry: { ...o.entry },
-          ...(o.commonjs ? {} : { formats: ['es' as const] }),
+          ...(commonjs ? {} : { formats: ['es' as const] }),
         },
         rolldownOptions: {
           external: [...o.external],
           preserveEntrySignatures: 'strict',
           cwd: o.root,
-          output: o.commonjs
+          output: commonjs
             ? [
                 ViteConfig.output('es', o.extension, 'named', o.chunks),
                 ViteConfig.output('cjs', COMMONJS_EXTENSION, 'auto', o.chunks),

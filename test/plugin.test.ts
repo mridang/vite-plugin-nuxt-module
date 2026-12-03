@@ -102,6 +102,7 @@ describe('nuxtModule', () => {
       ['nuxt-module:config', 'build'],
       ['nuxt-module:runtime-externals', 'build'],
       ['nuxt-module:implicit-dependencies', 'build'],
+      ['nuxt-module:commonjs-prune', 'build'],
       ['nuxt-module:no-build-paths', 'build'],
       ['nuxt-module:runtime', 'build'],
       ['nuxt-module:outputs', 'build'],
@@ -238,6 +239,24 @@ describe('the Vite config the plugin adds', () => {
   }, 30_000);
 
   it('adds a CommonJS output next to the ES one with commonjs', async () => {
+    const root = await packageRoot({
+      'src/module.ts': '',
+      'package.json': JSON.stringify({
+        name: 'mod',
+        type: 'module',
+        exports: { '.': { require: './dist/module.cjs' } },
+      }),
+    });
+    const config = await configFor(root, { commonjs: true });
+    const outputs = config.build?.rolldownOptions?.output;
+    expect(
+      (Array.isArray(outputs) ? outputs : [outputs]).map(
+        (rolldownOutput) => rolldownOutput?.format,
+      ),
+    ).toEqual(['es', 'cjs']);
+  });
+
+  it('adds a CommonJS output for every entry with commonjs when no exports entry requires one', async () => {
     const root = await packageRoot();
     const config = await configFor(root, { commonjs: true });
     const outputs = config.build?.rolldownOptions?.output;
@@ -267,29 +286,33 @@ describe('the Vite config the plugin adds', () => {
   });
 });
 
-describe('nuxtModule builds', () => {
-  const files = {
-    'package.json': JSON.stringify({
-      name: 'mod',
-      version: '1.2.3',
-      type: 'module',
-    }),
-    'tsconfig.lib.json': FIXTURE_TSCONFIG,
-    'src/module.ts':
-      'import type { Options } from "./runtime/types.js";\nconst setup = (_o: Options): void => {};\nexport default Object.assign(setup, { getMeta: async () => ({ configKey: "mod" }) });\n',
-    'src/index.ts':
-      'export { useThing } from "./runtime/composables/useThing.js";\n',
-    'src/runtime/types.ts': 'export interface Options { a: number }\n',
-    'src/runtime/lib/helper.ts':
-      'export interface Helper { n: number }\nexport const helper = (): Helper => ({ n: 1 });\n',
-    'src/runtime/composables/useThing.ts':
-      'import { type Helper, helper } from "../lib/helper";\nexport const useThing = (): Helper => helper();\n',
-    'src/runtime/composables/useOther.ts':
-      'export const useOther = (): number => 2;\n',
-    'src/runtime/composables/useThing.test.ts': 'export {};\n',
-  };
-  const entry = { index: 'src/index.ts' };
+const files = {
+  'package.json': JSON.stringify({
+    name: 'mod',
+    version: '1.2.3',
+    type: 'module',
+    exports: {
+      '.': { import: './dist/module.mjs', require: './dist/module.cjs' },
+      './index': { import: './dist/index.mjs', require: './dist/index.cjs' },
+    },
+  }),
+  'tsconfig.lib.json': FIXTURE_TSCONFIG,
+  'src/module.ts':
+    'import type { Options } from "./runtime/types.js";\nconst setup = (_o: Options): void => {};\nexport default Object.assign(setup, { getMeta: async () => ({ configKey: "mod" }) });\n',
+  'src/index.ts':
+    'export { useThing } from "./runtime/composables/useThing.js";\n',
+  'src/runtime/types.ts': 'export interface Options { a: number }\n',
+  'src/runtime/lib/helper.ts':
+    'export interface Helper { n: number }\nexport const helper = (): Helper => ({ n: 1 });\n',
+  'src/runtime/composables/useThing.ts':
+    'import { type Helper, helper } from "../lib/helper";\nexport const useThing = (): Helper => helper();\n',
+  'src/runtime/composables/useOther.ts':
+    'export const useOther = (): number => 2;\n',
+  'src/runtime/composables/useThing.test.ts': 'export {};\n',
+};
+const entry = { index: 'src/index.ts' };
 
+describe('nuxtModule builds', () => {
   it('writes what @nuxt/module-builder writes', async () => {
     const root = await fixture(files);
     await buildFixture(root, { entry });
@@ -320,44 +343,6 @@ describe('nuxtModule builds', () => {
         version: '1.2.3',
       }),
     ]);
-  }, 60_000);
-
-  it('also writes each entry and its declaration as CommonJS with commonjs', async () => {
-    const root = await fixture(files);
-    await buildFixture(root, { entry, commonjs: true });
-    const distribution = await readdir(nodePath.join(root, 'dist'));
-    expect(
-      ['index.cjs', 'index.d.cts', 'module.cjs', 'module.d.cts'].filter(
-        (file) => distribution.includes(file),
-      ),
-    ).toEqual(['index.cjs', 'index.d.cts', 'module.cjs', 'module.d.cts']);
-  }, 60_000);
-
-  it('exports a module with only a default export as module.exports in its CommonJS build', async () => {
-    const root = await fixture(files);
-    await buildFixture(root, { entry, commonjs: true });
-    const loaded: unknown = createRequire(import.meta.url)(
-      nodePath.join(root, 'dist/module.cjs'),
-    );
-    expect(typeof loaded).toBe('function');
-  }, 60_000);
-
-  it('declares the module.exports of the CommonJS build as export =', async () => {
-    const root = await fixture(files);
-    await buildFixture(root, { entry, commonjs: true });
-    expect(await output(root, 'dist/module.d.cts')).toContain('export = ');
-  }, 60_000);
-
-  it('builds a module that mixes default and named exports as CommonJS, declaring each by name', async () => {
-    const root = await fixture({
-      ...files,
-      'src/module.ts':
-        'export const named = 1;\nexport default Object.assign((): void => {}, { getMeta: async () => ({ configKey: "mod" }) });\n',
-    });
-    await buildFixture(root, { commonjs: true });
-    expect(await output(root, 'dist/module.d.cts')).toContain(
-      'export { _default as default }',
-    );
   }, 60_000);
 
   it("writes into the outDir of the project's Vite config", async () => {
@@ -479,6 +464,84 @@ describe('nuxtModule builds', () => {
     await buildFixture(root, { sourcemap: true });
     expect(await pathExists(nodePath.join(root, 'dist/module.mjs.map'))).toBe(
       true,
+    );
+  }, 60_000);
+});
+
+describe('nuxtModule CommonJS entries', () => {
+  it('also writes each entry and its declaration as CommonJS with commonjs', async () => {
+    const root = await fixture(files);
+    await buildFixture(root, { entry, commonjs: true });
+    const distribution = await readdir(nodePath.join(root, 'dist'));
+    expect(
+      ['index.cjs', 'index.d.cts', 'module.cjs', 'module.d.cts'].filter(
+        (file) => distribution.includes(file),
+      ),
+    ).toEqual(['index.cjs', 'index.d.cts', 'module.cjs', 'module.d.cts']);
+  }, 60_000);
+
+  it('writes CommonJS only for the entries the exports map requires', async () => {
+    const root = await fixture({
+      ...files,
+      'package.json': JSON.stringify({
+        name: 'mod',
+        type: 'module',
+        exports: { '.': { require: './dist/module.cjs' } },
+      }),
+    });
+    await buildFixture(root, { entry, commonjs: true });
+    const distribution = await readdir(nodePath.join(root, 'dist'));
+    expect(
+      ['index.cjs', 'index.d.cts', 'module.cjs', 'module.d.cts'].filter(
+        (file) => distribution.includes(file),
+      ),
+    ).toEqual(['module.cjs', 'module.d.cts']);
+  }, 60_000);
+
+  it('writes every entry as CommonJS when the exports map names no require target', async () => {
+    const root = await fixture({
+      ...files,
+      'package.json': JSON.stringify({
+        name: 'mod',
+        type: 'module',
+        exports: {
+          '.': { types: './dist/types.d.mts', import: './dist/module.mjs' },
+        },
+      }),
+    });
+    await buildFixture(root, { entry, commonjs: true });
+    const distribution = await readdir(nodePath.join(root, 'dist'));
+    expect(
+      ['index.cjs', 'index.d.cts', 'module.cjs', 'module.d.cts'].filter(
+        (file) => distribution.includes(file),
+      ),
+    ).toEqual(['index.cjs', 'index.d.cts', 'module.cjs', 'module.d.cts']);
+  }, 60_000);
+
+  it('exports a module with only a default export as module.exports in its CommonJS build', async () => {
+    const root = await fixture(files);
+    await buildFixture(root, { entry, commonjs: true });
+    const loaded: unknown = createRequire(import.meta.url)(
+      nodePath.join(root, 'dist/module.cjs'),
+    );
+    expect(typeof loaded).toBe('function');
+  }, 60_000);
+
+  it('declares the module.exports of the CommonJS build as export =', async () => {
+    const root = await fixture(files);
+    await buildFixture(root, { entry, commonjs: true });
+    expect(await output(root, 'dist/module.d.cts')).toContain('export = ');
+  }, 60_000);
+
+  it('builds a module that mixes default and named exports as CommonJS, declaring each by name', async () => {
+    const root = await fixture({
+      ...files,
+      'src/module.ts':
+        'export const named = 1;\nexport default Object.assign((): void => {}, { getMeta: async () => ({ configKey: "mod" }) });\n',
+    });
+    await buildFixture(root, { commonjs: true });
+    expect(await output(root, 'dist/module.d.cts')).toContain(
+      'export { _default as default }',
     );
   }, 60_000);
 });

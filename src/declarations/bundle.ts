@@ -96,9 +96,11 @@ export class BundledDeclarations {
     const written = await o.exts.reduce<Promise<readonly string[]>>(
       async (previous, extension) => {
         const sofar = await previous;
+        const commonjs = extension === COMMONJS_EXTENSION;
         const bundle = await this.bundle(
           compilerOptions,
-          extension === COMMONJS_EXTENSION,
+          commonjs,
+          commonjs ? (o.commonjsEntry ?? o.entry) : o.entry,
         );
         const files = await this.write(bundle, extension);
         await bundle.close();
@@ -126,15 +128,17 @@ export class BundledDeclarations {
    *
    * @param compilerOptions - The compiler options the declarations are emitted under.
    * @param commonjs - Whether the bundle is the CommonJS declarations'.
+   * @param entries - The entries the bundle declares.
    * @returns The bundle, not written yet.
    */
   private async bundle(
     compilerOptions: CompilerOverrides,
     commonjs: boolean,
+    entries: Readonly<Record<string, string>>,
   ): Promise<RolldownBuild> {
     const o = this.options;
     return rolldown({
-      input: { ...o.entry },
+      input: { ...entries },
       cwd: o.root,
       ...(o.pinTsconfig ? { tsconfig: o.tsconfig } : {}),
       external: [...o.external],

@@ -8,14 +8,17 @@ import {
   NUXT_MODULE_ENTRY,
   NUXT_SOURCEMAP,
   NUXT_TYPE_CHECK,
+  OUT_DIR,
   SOURCE_ROOT,
   TYPE_CHECK_MODES,
 } from './defaults.js';
 import { ChunkNames } from './chunk-names.js';
+import { CommonjsEntries } from './commonjs-entries.js';
 import { EntryMap } from './entries.js';
 import { exists } from './exists.js';
 import { ModuleExternals } from './externals.js';
 import { PackageManifest } from './package-json.js';
+import { posixPath } from './posix-path.js';
 import { RuntimeDirectory } from './runtime-directory.js';
 import { TranspiledDirectories } from './transpiled-directories.js';
 import type { TranspiledDirectory } from './transpiled-directories.js';
@@ -54,6 +57,8 @@ export interface ResolvedOptions {
   readonly eager: boolean;
   readonly moduleMeta?: Readonly<Record<string, unknown>>;
   readonly commonjs: boolean;
+  /** The bundled entries written as CommonJS: those the package's `exports` gives a `require` target (none unless `commonjs`). */
+  readonly commonjsEntries: readonly string[];
   /** How the chunks the bundles split off the entries are named. */
   readonly chunks: ChunkNames;
   readonly prepare: boolean;
@@ -118,6 +123,10 @@ export class OptionsResolver {
         `nuxtModule: typeCheck ${typeCheck} is not one of ${TYPE_CHECK_MODES.join(', ')}`,
       );
     }
+    const commonjs = options.commonjs ?? NUXT_COMMONJS;
+    const outDir = posixPath(
+      path.relative(root, path.resolve(root, userBuild?.outDir ?? OUT_DIR)),
+    );
     const dts = options.dts === false ? undefined : (options.dts ?? {});
     const transpiledDirectories = await TranspiledDirectories.resolve(
       root,
@@ -144,7 +153,10 @@ export class OptionsResolver {
       compatible: dts?.compatible === true,
       eager: dts?.eager === true,
       moduleMeta: options.moduleMeta,
-      commonjs: options.commonjs ?? NUXT_COMMONJS,
+      commonjs,
+      commonjsEntries: commonjs
+        ? new CommonjsEntries(manifest.exports, outDir).of(Object.keys(entry))
+        : [],
       chunks: ChunkNames.forPackage(manifest.name),
       prepare: options.prepare === true,
       sourcemap:
