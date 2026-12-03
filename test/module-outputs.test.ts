@@ -162,14 +162,6 @@ describe('ModuleOutputs.outputsPlugin', () => {
     expect(errors.join('\n')).toContain('TS2322');
   }, 120_000);
 
-  it('writes a .d.ts copy of the types entry with dts.compatible', async () => {
-    const root = await tree(starterModule);
-    await buildFixture(root, { runtimeDir: false, dts: { compatible: true } });
-    expect(await readFile(nodePath.join(root, 'dist/types.d.ts'), 'utf8')).toBe(
-      await readFile(nodePath.join(root, 'dist/types.d.mts'), 'utf8'),
-    );
-  }, 60_000);
-
   it('writes no source maps by default', async () => {
     const root = await tree(starterModule);
     await buildModule(root);

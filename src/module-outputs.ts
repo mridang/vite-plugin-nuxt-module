@@ -9,7 +9,6 @@ import {
   COMMONJS_EXTENSION,
   PLUGIN_PREFIX,
   RUNTIME_OUT_DIR,
-  TYPES_ENTRY,
 } from './defaults.js';
 import { exists } from './exists.js';
 import { HoistedTypes } from './hoisted-types.js';
@@ -39,11 +38,11 @@ export class ModuleOutputs {
   public constructor(private readonly options: () => ResolvedOptions) {}
 
   /**
-   * `<name>.d.ts` copies of each `<name>.d.mts` (the bundled entries' and the types entry's), for
-   * consumers on `node10` resolution.
+   * `<name>.d.ts` copies of each bundled entry's `<name>.d.mts`, for consumers on `node10`
+   * resolution.
    *
    * @param outDir - The output directory.
-   * @param names - The output names of the declarations.
+   * @param names - The entries' output names.
    * @returns Nothing once written.
    */
   public static async writeCompatibleDeclarations(
@@ -169,13 +168,13 @@ export class ModuleOutputs {
             ? [RuntimeExternals.declarationPlugin(o.runtimeDir)]
             : [],
         }).emit(async () => {
-          await TypesEntry.write(outDir, o.extension);
           if (o.compatible && o.extension === '.mjs') {
-            await ModuleOutputs.writeCompatibleDeclarations(outDir, [
-              ...Object.keys(o.entry),
-              TYPES_ENTRY,
-            ]);
+            await ModuleOutputs.writeCompatibleDeclarations(
+              outDir,
+              Object.keys(o.entry),
+            );
           }
+          await TypesEntry.write(outDir, o.extension);
         });
       }
       await new ModuleJson({ ...o, outDir }).write();

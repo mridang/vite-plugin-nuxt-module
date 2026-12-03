@@ -1,7 +1,6 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { DeclarationExports } from './declaration-exports.js';
-import { TYPES_ENTRY } from './defaults.js';
 
 /** Module exports that extend a Nuxt interface, and where that interface is declared. */
 const HOOKS: readonly {
@@ -104,7 +103,7 @@ ${starred}
    */
   public static async write(outDir: string, extension: string): Promise<void> {
     const mjs = extension === '.mjs';
-    const file = path.join(outDir, `${TYPES_ENTRY}${mjs ? '.d.mts' : '.d.ts'}`);
+    const file = path.join(outDir, mjs ? 'types.d.mts' : 'types.d.ts');
     const declaration = await readFile(
       path.join(outDir, mjs ? 'module.d.mts' : 'module.d.ts'),
       'utf8',
