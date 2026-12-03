@@ -56,6 +56,44 @@ describe('RuntimeDeclarations.emit', () => {
     ]);
   });
 
+  it('types each runtime file with the project of a solution tsconfig that includes it', async () => {
+    const project = (alias: string, include: string) =>
+      JSON.stringify({
+        extends: './tsconfig.base.json',
+        compilerOptions: { paths: { '#imports': [alias] } },
+        include: [include],
+      });
+    const root = await module({
+      'tsconfig.json': JSON.stringify({
+        files: [],
+        references: [
+          { path: './tsconfig.app.json' },
+          { path: './tsconfig.server.json' },
+        ],
+      }),
+      'tsconfig.base.json': FIXTURE_TSCONFIG,
+      'tsconfig.app.json': project('./types/app.d.ts', 'src/runtime/app'),
+      'tsconfig.server.json': project(
+        './types/server.d.ts',
+        'src/runtime/server',
+      ),
+      'types/app.d.ts': 'export declare const useApp: () => string;\n',
+      'types/server.d.ts': 'export declare const useServer: () => number;\n',
+      'src/runtime/app/a.ts':
+        'import { useApp } from "#imports";\nexport const a = useApp();\n',
+      'src/runtime/server/s.ts':
+        'import { useServer } from "#imports";\nexport const s = useServer();\n',
+    });
+    await emit(root, ['src/runtime/app/a.ts', 'src/runtime/server/s.ts']);
+    expect([
+      await output(root, 'dist/runtime/app/a.d.ts'),
+      await output(root, 'dist/runtime/server/s.d.ts'),
+    ]).toEqual([
+      expect.stringContaining('a: string'),
+      expect.stringContaining('s: number'),
+    ]);
+  });
+
   it('declares a runtime .vue file through the vue-tsc of this plugin, which the module need not install', async () => {
     const root = await module(
       {

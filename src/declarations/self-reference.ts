@@ -6,8 +6,6 @@ import { isRecord } from '../is-record.js';
 import { Matchers } from '../matchers.js';
 import { PackageManifest } from '../package-json.js';
 import { posixPath } from '../posix-path.js';
-import { PackageResolver } from '../resolve.js';
-import { Tsconfig } from '../tsconfig.js';
 import { walk } from '../walk.js';
 
 const DECLARATION_FILE_PATTERN = /\.d\.[cm]?ts$/u;
@@ -33,14 +31,12 @@ export class SelfReference {
    * @param root - The package's directory.
    * @param dtsOutDir - Where the declarations are written.
    * @param entryRoot - The directory holding the sources.
-   * @param tsconfig - The tsconfig the declarations are emitted with.
    * @param entries - Each bundled entry's source file, by output name.
    */
   public constructor(
     private readonly root: string,
     private readonly dtsOutDir: string,
     private readonly entryRoot: string,
-    private readonly tsconfig: string,
     private readonly entries: Readonly<Record<string, string>> = {},
   ) {}
 
@@ -84,7 +80,7 @@ export class SelfReference {
   /**
    * `paths` for every `exports` subpath whose `types` target lies in the declaration output,
    * pointing at the source file it is generated from (the entry of that name, else the file at the
-   * same path under the source root), merged over the tsconfig's own `paths` made absolute.
+   * same path under the source root).
    *
    * @returns The options, empty when no source imports the package's own name.
    */
@@ -120,15 +116,8 @@ export class SelfReference {
     if (Object.keys(paths).length === 0) {
       return {};
     }
-    const tsconfig = new Tsconfig(this.tsconfig);
-    const own = (await exists(this.tsconfig))
-      ? tsconfig.absolutePaths(
-          tsconfig.parse(await new PackageResolver(this.root).typescript())
-            .options,
-        )
-      : {};
     return {
-      compilerOptions: { paths: { ...own, ...paths } },
+      compilerOptions: { paths },
       aliasesExclude: Object.keys(paths).map(
         (key) => new RegExp(`^${Matchers.escape(key)}$`, 'u'),
       ),

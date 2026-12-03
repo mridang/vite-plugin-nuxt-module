@@ -34,6 +34,23 @@ describe('DeclarationExports.read', () => {
     ]);
   });
 
+  it('re-exports a renamed export of another package by the name it exports', async () => {
+    const exports = await DeclarationExports.read(
+      "import { Toc as Contents } from '@nuxtjs/mdc';\nexport { Contents };\nexport { default as Shiki } from 'shiki';\n",
+    );
+    expect(exports.groups).toEqual([
+      { names: ['Toc as Contents'], specifier: '@nuxtjs/mdc' },
+      { names: ['default as Shiki'], specifier: 'shiki' },
+    ]);
+  });
+
+  it("keeps a package's default or namespace the declaration imports as its own", async () => {
+    const exports = await DeclarationExports.read(
+      "import LogtoNodeClient from '@logto/node';\nimport * as h3 from 'h3';\nexport { LogtoNodeClient, h3 };\n",
+    );
+    expect(exports.groups).toEqual([{ names: ['LogtoNodeClient', 'h3'] }]);
+  });
+
   it('reads export default as the default value', async () => {
     const exports = await DeclarationExports.read(
       'declare const _default: unknown;\nexport default _default;\n',

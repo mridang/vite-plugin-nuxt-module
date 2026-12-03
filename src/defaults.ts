@@ -24,15 +24,6 @@ export const PROJECT_TSCONFIG = 'tsconfig.json';
  */
 export const NODE_TARGET = 'node20';
 
-/**
- * Compiler options every declaration step overrides: dependencies resolve the way a consumer
- * resolves them, through their published types. A custom condition (a workspace's source
- * condition) would pull a dependency's sources into the program, outside `rootDir`.
- */
-export const CONSUMER_COMPILER_OPTIONS = {
-  customConditions: [] as string[],
-};
-
 /** Runtime files that are tests, relative to the runtime directory: never shipped. */
 export const TEST_FILE_GLOBS: readonly string[] = [
   '**/*.spec.*',

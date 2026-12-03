@@ -162,9 +162,7 @@ export class ModuleOutputs {
           sourceRoot: o.sourceRoot,
           typeCheck: o.typeCheck,
           warn: ModuleOutputs.typeCheckWarn(config),
-          compilerOptions: await new HoistedTypes(o.root).compilerOptions(
-            tsconfig,
-          ),
+          compilerOptions: await new HoistedTypes(o.root).compilerOptions(),
           chunkFileNames: (extension) => o.chunks.fileNames(extension),
           plugins: o.runtimeDir
             ? [RuntimeExternals.declarationPlugin(o.runtimeDir)]

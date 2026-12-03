@@ -2,10 +2,17 @@ import path from 'node:path';
 
 import { LIB_TSCONFIG, PROJECT_TSCONFIG } from './defaults.js';
 import { exists } from './exists.js';
+import { isRecord } from './is-record.js';
 import type TypeScript from 'typescript';
 
 /** The TypeScript compiler module (the package's own, see `PackageResolver.typescript`). */
 export type TS = typeof TypeScript;
+
+/** Compiler options a declaration step hands on over a tsconfig's own. */
+type Overrides = Readonly<Record<string, unknown>>;
+
+/** The component files a tsconfig can include beside scripts, as `vue-tsc` reads its `include`. */
+const COMPONENT_EXTENSIONS: readonly string[] = ['.vue'];
 
 /** A tsconfig file of the module being built. */
 export class Tsconfig {
@@ -63,25 +70,118 @@ export class Tsconfig {
    *
    * @param ts - The compiler that reads it.
    * @param overrides - Compiler options over the tsconfig's own.
+   * @param extensions - File extensions other than scripts its `include` matches.
    * @returns The parsed command line.
    * @throws {Error} When the tsconfig cannot be read.
    */
   public parse(
     ts: TS,
     overrides: TypeScript.CompilerOptions = {},
+    extensions: readonly TypeScript.FileExtensionInfo[] = [],
   ): TypeScript.ParsedCommandLine {
-    const parsed = ts.getParsedCommandLineOfConfigFile(this.file, overrides, {
-      ...ts.sys,
-      onUnRecoverableConfigFileDiagnostic: (diagnostic) => {
-        throw new Error(
-          `cannot read ${this.file}: ${ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n')}`,
-        );
+    const parsed = ts.getParsedCommandLineOfConfigFile(
+      this.file,
+      overrides,
+      {
+        ...ts.sys,
+        onUnRecoverableConfigFileDiagnostic: (diagnostic) => {
+          throw new Error(
+            `cannot read ${this.file}: ${ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n')}`,
+          );
+        },
       },
-    });
+      undefined,
+      undefined,
+      extensions,
+    );
     if (!parsed) {
       throw new Error(`cannot read ${this.file}`);
     }
     return parsed;
+  }
+
+  /**
+   * Each of `files` with the tsconfig that types it, the way TypeScript's language service picks
+   * one: this tsconfig when it includes the file, else the first project it references (depth
+   * first) that does. A file no project includes is typed with this tsconfig. A solution-style
+   * tsconfig (`files: []` with `references`, as Nuxt 4 writes) includes nothing itself, so each
+   * file goes to the project of its own.
+   *
+   * @param ts - The compiler that reads the tsconfigs.
+   * @param files - Absolute files.
+   * @returns Each tsconfig's absolute path, with its files, in the order first met.
+   * @throws {Error} When a tsconfig cannot be read.
+   */
+  public projects(
+    ts: TS,
+    files: readonly string[],
+  ): ReadonlyMap<string, readonly string[]> {
+    const projects = this.referenced(ts);
+    return Map.groupBy(
+      new Set(files.map((file) => path.resolve(file))),
+      (file) =>
+        projects.find(([, included]) => included.has(file))?.[0] ?? this.file,
+    );
+  }
+
+  /**
+   * `overrides` over this tsconfig's options, as a declaration step hands them on: their `paths`
+   * go over the tsconfig's own (made absolute), which they would otherwise replace wholesale, and
+   * their `types` join the tsconfig's own, each only when TypeScript resolves it as a type
+   * reference under the tsconfig's options (a `typeRoots` elsewhere may not reach it).
+   *
+   * @param ts - The compiler that reads the tsconfig.
+   * @param overrides - Compiler options over the tsconfig's own.
+   * @returns The overrides, with the tsconfig's own paths under theirs and its own types first.
+   * @throws {Error} When the tsconfig cannot be read.
+   */
+  public overridden(ts: TS, overrides: Overrides) {
+    const { options } = this.parse(ts);
+    const { types, ...rest } = overrides;
+    const own =
+      options.types ?? ts.getAutomaticTypeDirectiveNames(options, ts.sys);
+    const added = (Array.isArray(types) ? types : []).filter(
+      (name): name is string =>
+        typeof name === 'string' &&
+        !own.includes(name) &&
+        ts.resolveTypeReferenceDirective(name, this.file, options, ts.sys)
+          .resolvedTypeReferenceDirective !== undefined,
+    );
+    return {
+      ...rest,
+      ...(added.length > 0 ? { types: [...own, ...added] } : {}),
+      paths: {
+        ...this.absolutePaths(options),
+        ...(isRecord(overrides.paths) ? overrides.paths : {}),
+      },
+    };
+  }
+
+  /**
+   * This tsconfig and every project it references, depth first, each with the files it includes.
+   *
+   * @param ts - The compiler that reads the tsconfigs.
+   * @returns Each tsconfig's absolute path and its absolute files.
+   * @throws {Error} When a tsconfig cannot be read.
+   */
+  private referenced(
+    ts: TS,
+  ): readonly (readonly [string, ReadonlySet<string>])[] {
+    const { fileNames, projectReferences } = this.parse(
+      ts,
+      {},
+      COMPONENT_EXTENSIONS.map((extension) => ({
+        extension,
+        isMixedContent: true,
+        scriptKind: ts.ScriptKind.Deferred,
+      })),
+    );
+    return [
+      [this.file, new Set(fileNames.map((file) => path.resolve(file)))],
+      ...(projectReferences ?? []).flatMap((reference) =>
+        new Tsconfig(ts.resolveProjectReferencePath(reference)).referenced(ts),
+      ),
+    ];
   }
 
   /**

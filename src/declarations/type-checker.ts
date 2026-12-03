@@ -1,9 +1,6 @@
 import path from 'node:path';
 
-import {
-  CONSUMER_COMPILER_OPTIONS,
-  UNRESOLVED_MODULE_CODES,
-} from '../defaults.js';
+import { UNRESOLVED_MODULE_CODES } from '../defaults.js';
 import { PackageResolver } from '../resolve.js';
 import { Tsconfig } from '../tsconfig.js';
 import { AppTypes } from './app-types.js';
@@ -81,14 +78,14 @@ export class TypeChecker {
       ? { ...project.options, allowNonTsExtensions: true }
       : project.options;
     const host = new SourceHost(ts, options, outputs).create();
+    const shipped = ProgramFiles.reachable(
+      createProgram({ rootNames: sources, options, host }),
+    );
     const program = createProgram({
       rootNames: [...new Set([...project.fileNames, ...sources])],
       options,
       host,
     });
-    const shipped = ProgramFiles.reachable(
-      createProgram({ rootNames: sources, options, host }),
-    );
     return this.errors(ts, [
       ...project.errors,
       ...program.getOptionsDiagnostics(),
@@ -104,7 +101,8 @@ export class TypeChecker {
    * declarations written file by file (the runtime's, and those of the sources it imports from
    * outside it), only a relative import that does not resolve counts: a file the output should
    * hold and does not, which a consumer reads as `any`. Packages and aliases are the consuming
-   * app's to resolve.
+   * app's to resolve. A relative import of any written declaration that resolves outside `outDir`
+   * (`import("../../node_modules/vue")`) is an error too: it resolves only on the build machine.
    *
    * @param outDir - The output directory.
    * @param files - The absolute declaration files of the entries.
@@ -157,10 +155,32 @@ export class TypeChecker {
               )
           : [];
       });
-    return this.errors(ts, [
-      ...ProgramFiles.diagnostics(program, written, { declaration: false }),
-      ...unresolved,
-    ]);
+    const escaping = [...written, ...perFile].flatMap((file) =>
+      ts
+        .preProcessFile(program.getSourceFile(file)?.text ?? '', true, true)
+        .importedFiles.map(({ fileName }) => fileName)
+        .filter((specifier) => {
+          const resolved = ts.isExternalModuleNameRelative(specifier)
+            ? ts.resolveModuleName(specifier, file, options, ts.sys)
+                .resolvedModule?.resolvedFileName
+            : undefined;
+          return (
+            resolved !== undefined &&
+            path.relative(path.resolve(outDir), resolved).startsWith('..')
+          );
+        })
+        .map(
+          (specifier) =>
+            `${path.relative(this.root, file)}: error: "${specifier}" resolves outside the output`,
+        ),
+    );
+    return [
+      ...this.errors(ts, [
+        ...ProgramFiles.diagnostics(program, written, { declaration: false }),
+        ...unresolved,
+      ]),
+      ...escaping,
+    ];
   }
 
   /**
@@ -174,17 +194,17 @@ export class TypeChecker {
   }
 
   /**
-   * The tsconfig's options and files, as a consumer resolves dependencies, with the overrides on
-   * top, for checking only.
+   * The tsconfig's options and files, with the overrides on top (their paths over its own), for
+   * checking only.
    *
    * @param ts - The compiler.
    * @returns The parsed project.
    */
   private project(ts: TS): ParsedCommandLine {
-    return new Tsconfig(this.tsconfig).parse(ts, {
-      ...CONSUMER_COMPILER_OPTIONS,
+    const tsconfig = new Tsconfig(this.tsconfig);
+    return tsconfig.parse(ts, {
       // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- the overrides are compiler options the user wrote in their own config, and TypeScript offers no check that their values are the ones it expects
-      ...(this.overrides as CompilerOptions),
+      ...(tsconfig.overridden(ts, this.overrides) as CompilerOptions),
       noEmit: true,
       composite: false,
       incremental: false,

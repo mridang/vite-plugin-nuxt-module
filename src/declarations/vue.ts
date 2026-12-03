@@ -89,7 +89,10 @@ export class VueTools {
 
   /**
    * A `createProgram` reading `.vue` files through Vue's language tooling, with the Vue options
-   * of `tsconfig`.
+   * of `tsconfig`. Vue's language core shares each `.vue` file's generated code among every
+   * program created with the same options, and a program created later can regenerate it (a
+   * `generic` script does), which leaves an earlier program unable to map its diagnostics back to
+   * the file: read a program's diagnostics before creating the next one.
    *
    * @param tsconfig - The tsconfig the program is typed with.
    * @returns The `createProgram` function.

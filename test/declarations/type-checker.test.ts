@@ -10,6 +10,7 @@ import type { CompilerOverrides } from '../../src/declarations/type-checker.js';
 
 const INDEX_TS2322_ERROR_PATTERN = /^src\/index\.ts\(1,14\): error TS2322/u;
 const TS2688_PATTERN = /TS2688/u;
+const COMP_VUE_TS2322_ERROR_PATTERN = /^src\/Comp\.vue\(2,7\): error TS2322/u;
 const DIST_TS2503_ERROR_PATTERN = /dist\/index\.d\.mts\(1,17\): error TS2503/u;
 const DIST_HEADERS_TS2307_ERROR_PATTERN =
   /dist\/utils\/headers\.d\.mts\(1,\d+\): error TS2307/u;
@@ -74,6 +75,25 @@ describe('TypeChecker.sourceErrors', () => {
     expect(
       await sourceTypeErrors(root, path.join(root, 'tsconfig.json')),
     ).toEqual([expect.stringMatching(TS2688_PATTERN)]);
+  });
+
+  it('reports no option error for a tsconfig with node10 resolution', async () => {
+    const root = await fixture({
+      'package.json': '{}',
+      'tsconfig.json': JSON.stringify({
+        compilerOptions: {
+          ...fixtureOptions,
+          module: 'ESNext',
+          moduleResolution: 'node',
+          ignoreDeprecations: '6.0',
+        },
+        include: ['src'],
+      }),
+      'src/index.ts': 'export const x: number = 1;\n',
+    });
+    expect(
+      await sourceTypeErrors(root, path.join(root, 'tsconfig.json')),
+    ).toEqual([]);
   });
 
   it('leaves the tests under the source root out', async () => {
@@ -160,6 +180,32 @@ describe('TypeChecker.sourceErrors', () => {
         path.join(root, 'src/Comp.vue'),
       ]),
     ).toEqual([]);
+  });
+
+  it('reports a type error inside a shipped .vue file at its place in the file', async () => {
+    const root = await fixture({
+      'package.json': JSON.stringify({ name: 'fx', type: 'module' }),
+      'tsconfig.json': JSON.stringify({
+        compilerOptions: fixtureOptions,
+        include: ['src'],
+      }),
+      'src/Comp.vue':
+        '<script setup lang="ts" generic="T">\nconst label: string = 1;\n</script>\n<template><p>{{ label }}</p></template>\n',
+      'src/index.ts': 'export { default as Comp } from "./Comp.vue";\n',
+      'src/playground.ts': 'export const unshipped = 1;\n',
+    });
+    const vue = await VueTools.required(root, 'typing .vue files');
+    expect(
+      await new TypeChecker(
+        root,
+        path.join(root, 'tsconfig.json'),
+        {},
+        vue,
+      ).sourceErrors([
+        path.join(root, 'src/index.ts'),
+        path.join(root, 'src/Comp.vue'),
+      ]),
+    ).toEqual([expect.stringMatching(COMP_VUE_TS2322_ERROR_PATTERN)]);
   });
 
   it('takes an import of a #build template as the app supplies it', async () => {
@@ -258,6 +304,36 @@ describe('TypeChecker.declarationErrors', () => {
         [path.join(root, 'dist/utils/headers.d.mts')],
       ),
     ).toEqual([expect.stringMatching(DIST_HEADERS_TS2307_ERROR_PATTERN)]);
+  });
+
+  it('reports a relative import of a written declaration that resolves outside the output', async () => {
+    const root = await fixture(
+      {
+        'package.json': '{}',
+        'tsconfig.json': FIXTURE_TSCONFIG,
+        'node_modules/vue/package.json': JSON.stringify({
+          name: 'vue',
+          types: 'index.d.ts',
+        }),
+        'node_modules/vue/index.d.ts': 'export type ExtractPropTypes<T> = T;\n',
+        'dist/index.d.mts': 'export type I = number;\n',
+        'dist/runtime/x.d.ts':
+          'export type T = import("../../node_modules/vue").ExtractPropTypes<{}>;\n',
+      },
+      { link: ['typescript'] },
+    );
+    expect(
+      await new TypeChecker(
+        root,
+        path.join(root, 'tsconfig.json'),
+      ).declarationErrors(
+        path.join(root, 'dist'),
+        [path.join(root, 'dist/index.d.mts')],
+        [path.join(root, 'dist/runtime/x.d.ts')],
+      ),
+    ).toEqual([
+      'dist/runtime/x.d.ts: error: "../../node_modules/vue" resolves outside the output',
+    ]);
   });
 
   it('leaves a package a declaration written file by file imports to the consuming app', async () => {

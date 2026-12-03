@@ -113,6 +113,12 @@ way `nuxt-module-build prepare` does. While it runs, a stub stands in for the bu
 `.nuxtrc` lists the module by its own name prepares before its first build. A tsconfig that extends another directory's `.nuxt` (a playground, say) gets that directory prepared too, without the module, since the module's own prepare writes only its root's. `@nuxt/schema`, where `defineNuxtModule()`'s type comes from,
 is mapped for the declaration step through the module's `@nuxt/kit`, as Nuxt's generated tsconfig does.
 
+A tsconfig with `references` (Nuxt 4's, which has `files: []` and references
+`.nuxt/tsconfig.{app,server,shared,node}.json`) is followed the way TypeScript's language service
+follows it: each file is typed, declared and checked with the first project that includes it (the
+module with `tsconfig.node.json`, `runtime/app` with `tsconfig.app.json`, `runtime/server` with
+`tsconfig.server.json`), and a file no project includes with the tsconfig itself.
+
 ## Options
 
 `nuxtModule(options)` returns a list of Vite plugins that apply to `vite build`. Every default is a
