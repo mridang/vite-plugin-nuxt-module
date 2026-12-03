@@ -1,4 +1,3 @@
-import { CONSUMER_COMPILER_OPTIONS } from './defaults.js';
 import { SpecifierEdits } from './specifier-edits.js';
 import type TS from 'typescript';
 
@@ -48,8 +47,7 @@ export class DeclarationEmit {
   /**
    * The options of the declaration emit: the module's own tsconfig over `mkdist`'s defaults,
    * emitting declarations only, in memory (no `outDir` / `rootDir`, so runtime files may import
-   * sources outside the runtime directory), and resolving dependencies through their published
-   * types like a consumer.
+   * sources outside the runtime directory).
    *
    * @param options - The tsconfig's compiler options.
    * @returns The emit's compiler options.
@@ -65,7 +63,6 @@ export class DeclarationEmit {
       strictNullChecks: true,
       allowImportingTsExtensions: true,
       ...own,
-      ...CONSUMER_COMPILER_OPTIONS,
       allowJs: true,
       allowNonTsExtensions: true,
       declaration: true,

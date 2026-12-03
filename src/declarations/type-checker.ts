@@ -1,9 +1,6 @@
 import path from 'node:path';
 
-import {
-  CONSUMER_COMPILER_OPTIONS,
-  UNRESOLVED_MODULE_CODES,
-} from '../defaults.js';
+import { UNRESOLVED_MODULE_CODES } from '../defaults.js';
 import { PackageResolver } from '../resolve.js';
 import { Tsconfig } from '../tsconfig.js';
 import { AppTypes } from './app-types.js';
@@ -174,15 +171,13 @@ export class TypeChecker {
   }
 
   /**
-   * The tsconfig's options and files, as a consumer resolves dependencies, with the overrides on
-   * top, for checking only.
+   * The tsconfig's options and files, with the overrides on top, for checking only.
    *
    * @param ts - The compiler.
    * @returns The parsed project.
    */
   private project(ts: TS): ParsedCommandLine {
     return new Tsconfig(this.tsconfig).parse(ts, {
-      ...CONSUMER_COMPILER_OPTIONS,
       // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- the overrides are compiler options the user wrote in their own config, and TypeScript offers no check that their values are the ones it expects
       ...(this.overrides as CompilerOptions),
       noEmit: true,

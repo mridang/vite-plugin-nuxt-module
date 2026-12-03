@@ -50,7 +50,7 @@ describe('DeclarationEmit.compilerOptions', () => {
         noEmit: false,
         declaration: true,
         emitDeclarationOnly: true,
-        customConditions: [],
+        customConditions: ['workspace-source'],
       }),
     ]);
   });

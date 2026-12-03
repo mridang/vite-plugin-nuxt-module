@@ -4,7 +4,6 @@ import { dts } from 'rolldown-plugin-dts';
 
 import {
   COMMONJS_EXTENSION,
-  CONSUMER_COMPILER_OPTIONS,
   NUXT_TYPE_CHECK,
   SOURCE_ROOT,
 } from '../defaults.js';
@@ -165,7 +164,7 @@ export class BundledDeclarations {
           emitDtsOnly: true,
           tsconfig: o.tsconfig,
           sourcemap: o.sourcemap ?? true,
-          compilerOptions: { ...CONSUMER_COMPILER_OPTIONS, ...compilerOptions },
+          compilerOptions,
           ...(o.eager ? { eager: true } : {}),
           cjsDefault: commonjs,
           // eslint-disable-next-line unicorn/no-keyword-prefix -- the rolldown-plugin-dts option is named by the library

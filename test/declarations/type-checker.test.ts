@@ -76,6 +76,25 @@ describe('TypeChecker.sourceErrors', () => {
     ).toEqual([expect.stringMatching(TS2688_PATTERN)]);
   });
 
+  it('reports no option error for a tsconfig with node10 resolution', async () => {
+    const root = await fixture({
+      'package.json': '{}',
+      'tsconfig.json': JSON.stringify({
+        compilerOptions: {
+          ...fixtureOptions,
+          module: 'ESNext',
+          moduleResolution: 'node',
+          ignoreDeprecations: '6.0',
+        },
+        include: ['src'],
+      }),
+      'src/index.ts': 'export const x: number = 1;\n',
+    });
+    expect(
+      await sourceTypeErrors(root, path.join(root, 'tsconfig.json')),
+    ).toEqual([]);
+  });
+
   it('leaves the tests under the source root out', async () => {
     const root = await fixture({
       'package.json': '{}',

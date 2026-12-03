@@ -54,36 +54,21 @@ export class HoistedTypes {
 
   /**
    * The compiler options the module declaration is emitted with: `paths` gains {@link paths}
-   * under the tsconfig's own (made absolute), and `types` gains each hoisted package the module
-   * resolves itself, so the program holds it under that name.
+   * under the tsconfig's own (made absolute). Everything else is the tsconfig's own.
    *
    * @param tsconfig - The module's tsconfig.
    * @returns The options.
    */
   public async compilerOptions(tsconfig: string): Promise<{
     readonly paths?: Record<string, string[]>;
-    readonly types?: string[];
   }> {
-    const resolver = new PackageResolver(this.root);
-    const ts = await resolver.typescript();
+    const ts = await new PackageResolver(this.root).typescript();
     const config = new Tsconfig(tsconfig);
     const { options } = config.parse(ts);
-    const own =
-      options.types ?? ts.getAutomaticTypeDirectiveNames(options, ts.sys);
-    const installed = await Promise.all(
-      NUXT_HOISTED_TYPES.map(
-        async (name) =>
-          !own.includes(name) && Boolean(await resolver.realDirectory(name)),
-      ),
-    );
-    const types = NUXT_HOISTED_TYPES.filter((_, index) => installed[index]);
     const hoisted = await this.paths();
-    return {
-      ...(types.length > 0 ? { types: [...own, ...types] } : {}),
-      ...(Object.keys(hoisted).length > 0
-        ? { paths: { ...hoisted, ...config.absolutePaths(options) } }
-        : {}),
-    };
+    return Object.keys(hoisted).length > 0
+      ? { paths: { ...hoisted, ...config.absolutePaths(options) } }
+      : {};
   }
 
   /**

@@ -43,7 +43,7 @@ describe('HoistedTypes.paths', () => {
 });
 
 describe('HoistedTypes.compilerOptions', () => {
-  it("adds @nuxt/schema to the tsconfig's types when the module resolves it", async () => {
+  it("leaves the tsconfig's types to it when the module resolves @nuxt/schema", async () => {
     const root = await tree({
       ...starterModule,
       'tsconfig.json': JSON.stringify({ compilerOptions: { types: ['node'] } }),
@@ -54,15 +54,7 @@ describe('HoistedTypes.compilerOptions', () => {
     const options = await new HoistedTypes(root).compilerOptions(
       nodePath.join(root, 'tsconfig.json'),
     );
-    expect(options.types).toEqual(['node', '@nuxt/schema']);
-  });
-
-  it('adds no types the module cannot resolve', async () => {
-    const root = await tree(starterModule);
-    const options = await new HoistedTypes(root).compilerOptions(
-      nodePath.join(root, 'tsconfig.json'),
-    );
-    expect(options.types).toBeUndefined();
+    expect(Object.keys(options)).toEqual(['paths']);
   });
 
   it("keeps the tsconfig's own paths, made absolute, next to the hoisted ones", async () => {
