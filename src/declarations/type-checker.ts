@@ -101,7 +101,8 @@ export class TypeChecker {
    * declarations written file by file (the runtime's, and those of the sources it imports from
    * outside it), only a relative import that does not resolve counts: a file the output should
    * hold and does not, which a consumer reads as `any`. Packages and aliases are the consuming
-   * app's to resolve.
+   * app's to resolve. A relative import of any written declaration that resolves outside `outDir`
+   * (`import("../../node_modules/vue")`) is an error too: it resolves only on the build machine.
    *
    * @param outDir - The output directory.
    * @param files - The absolute declaration files of the entries.
@@ -154,10 +155,32 @@ export class TypeChecker {
               )
           : [];
       });
-    return this.errors(ts, [
-      ...ProgramFiles.diagnostics(program, written, { declaration: false }),
-      ...unresolved,
-    ]);
+    const escaping = [...written, ...perFile].flatMap((file) =>
+      ts
+        .preProcessFile(program.getSourceFile(file)?.text ?? '', true, true)
+        .importedFiles.map(({ fileName }) => fileName)
+        .filter((specifier) => {
+          const resolved = ts.isExternalModuleNameRelative(specifier)
+            ? ts.resolveModuleName(specifier, file, options, ts.sys)
+                .resolvedModule?.resolvedFileName
+            : undefined;
+          return (
+            resolved !== undefined &&
+            path.relative(path.resolve(outDir), resolved).startsWith('..')
+          );
+        })
+        .map(
+          (specifier) =>
+            `${path.relative(this.root, file)}: error: "${specifier}" resolves outside the output`,
+        ),
+    );
+    return [
+      ...this.errors(ts, [
+        ...ProgramFiles.diagnostics(program, written, { declaration: false }),
+        ...unresolved,
+      ]),
+      ...escaping,
+    ];
   }
 
   /**

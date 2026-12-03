@@ -279,6 +279,36 @@ describe('TypeChecker.declarationErrors', () => {
     ).toEqual([expect.stringMatching(DIST_HEADERS_TS2307_ERROR_PATTERN)]);
   });
 
+  it('reports a relative import of a written declaration that resolves outside the output', async () => {
+    const root = await fixture(
+      {
+        'package.json': '{}',
+        'tsconfig.json': FIXTURE_TSCONFIG,
+        'node_modules/vue/package.json': JSON.stringify({
+          name: 'vue',
+          types: 'index.d.ts',
+        }),
+        'node_modules/vue/index.d.ts': 'export type ExtractPropTypes<T> = T;\n',
+        'dist/index.d.mts': 'export type I = number;\n',
+        'dist/runtime/x.d.ts':
+          'export type T = import("../../node_modules/vue").ExtractPropTypes<{}>;\n',
+      },
+      { link: ['typescript'] },
+    );
+    expect(
+      await new TypeChecker(
+        root,
+        path.join(root, 'tsconfig.json'),
+      ).declarationErrors(
+        path.join(root, 'dist'),
+        [path.join(root, 'dist/index.d.mts')],
+        [path.join(root, 'dist/runtime/x.d.ts')],
+      ),
+    ).toEqual([
+      'dist/runtime/x.d.ts: error: "../../node_modules/vue" resolves outside the output',
+    ]);
+  });
+
   it('leaves a package a declaration written file by file imports to the consuming app', async () => {
     const root = await fixture({
       'package.json': '{}',

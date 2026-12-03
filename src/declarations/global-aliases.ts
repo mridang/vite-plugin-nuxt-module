@@ -8,7 +8,9 @@ const GLOBAL_TYPE_PATTERN = /\bglobalThis\.([A-Za-z_$][\w$]*)/gu;
  * types into the global scope (`declare global { export type { EventHandler } from "h3" }`, for
  * Nitro's auto-imports), and TypeScript then writes such a type in an emitted declaration as
  * `globalThis.EventHandler`, which only an app with those generated types can read. A consumer
- * reads the package's type, which is how `mkdist` writes it: `import("h3").EventHandler`.
+ * reads the package's type, which is how `mkdist` writes it: `import("h3").EventHandler`. A
+ * re-export Nuxt writes as a path into `node_modules` (`from "../../node_modules/vue"`) names the
+ * package TypeScript resolves that path to, since the path exists only on the build machine.
  */
 export class GlobalAliases {
   /**
@@ -68,7 +70,7 @@ export class GlobalAliases {
   }
 
   /**
-   * The names one statement of a global block re-exports from a package.
+   * The names one statement of a global block re-exports from a package, by the package's name.
    *
    * @param statement - The statement.
    * @returns Each exported name and the package type it stands for.
@@ -76,7 +78,7 @@ export class GlobalAliases {
   private reexports(
     statement: TypeScript.Statement,
   ): readonly (readonly [string, string])[] {
-    const { ts } = this;
+    const { ts, program } = this;
     if (!ts.isExportDeclaration(statement)) {
       return [];
     }
@@ -89,7 +91,15 @@ export class GlobalAliases {
     ) {
       return [];
     }
-    const from = moduleSpecifier.text;
+    const written = moduleSpecifier.text;
+    const from = ts.isExternalModuleNameRelative(written)
+      ? (ts.resolveModuleName(
+          written,
+          moduleSpecifier.getSourceFile().fileName,
+          program.getCompilerOptions(),
+          ts.sys,
+        ).resolvedModule?.packageId?.name ?? written)
+      : written;
     return exportClause.elements.map(
       (element) =>
         [
