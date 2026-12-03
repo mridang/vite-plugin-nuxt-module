@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, realpath, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, realpath, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import nodePath from 'node:path';
 import { describe, expect, it } from '@jest/globals';
@@ -151,6 +151,75 @@ describe('Tsconfig.overridden', () => {
       strict: true,
       paths: { '~/*': [nodePath.join(root, 'src/*')], a: ['/hoisted'] },
     });
+  });
+
+  it("adds a type package pnpm links into node_modules to the tsconfig's own types", async () => {
+    const root = await fixture(
+      {
+        'package.json': '{}',
+        'tsconfig.json': JSON.stringify({
+          compilerOptions: {
+            moduleResolution: 'bundler',
+            module: 'ESNext',
+            types: ['own'],
+          },
+        }),
+        'node_modules/@types/own/index.d.ts': 'export {};\n',
+        'node_modules/@nuxt/kit/package.json': JSON.stringify({
+          name: '@nuxt/kit',
+        }),
+        'node_modules/.pnpm/@nuxt+schema@4.6.2/node_modules/@nuxt/schema/package.json':
+          JSON.stringify({
+            name: '@nuxt/schema',
+            version: '4.6.2',
+            types: 'index.d.ts',
+          }),
+        'node_modules/.pnpm/@nuxt+schema@4.6.2/node_modules/@nuxt/schema/index.d.ts':
+          'export interface NuxtModule {}\n',
+      },
+      { link: ['typescript'] },
+    );
+    await symlink(
+      nodePath.join(
+        root,
+        'node_modules/.pnpm/@nuxt+schema@4.6.2/node_modules/@nuxt/schema',
+      ),
+      nodePath.join(root, 'node_modules/@nuxt/schema'),
+      'dir',
+    );
+    const ts = await new PackageResolver(root).typescript();
+    expect(
+      new Tsconfig(nodePath.join(root, 'tsconfig.json')).overridden(ts, {
+        types: ['@nuxt/schema'],
+      }).types,
+    ).toEqual(['own', '@nuxt/schema']);
+  });
+
+  it('leaves out a type package the tsconfig cannot resolve, keeping its own types', async () => {
+    const root = await fixture(
+      {
+        'package.json': '{}',
+        'tsconfig.json': JSON.stringify({
+          compilerOptions: {
+            moduleResolution: 'node',
+            typeRoots: ['./types'],
+            ignoreDeprecations: '6.0',
+          },
+        }),
+        'packages/nuxt/node_modules/@nuxt/schema/package.json': JSON.stringify({
+          name: '@nuxt/schema',
+          types: 'index.d.ts',
+        }),
+        'packages/nuxt/node_modules/@nuxt/schema/index.d.ts': 'export {};\n',
+      },
+      { link: ['typescript'] },
+    );
+    const ts = await new PackageResolver(root).typescript();
+    expect(
+      new Tsconfig(nodePath.join(root, 'tsconfig.json')).overridden(ts, {
+        types: ['@nuxt/schema'],
+      }),
+    ).toEqual({ paths: {} });
   });
 });
 

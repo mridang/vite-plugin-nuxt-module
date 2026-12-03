@@ -126,18 +126,32 @@ export class Tsconfig {
 
   /**
    * `overrides` over this tsconfig's options, as a declaration step hands them on: their `paths`
-   * go over the tsconfig's own (made absolute), which they would otherwise replace wholesale.
+   * go over the tsconfig's own (made absolute), which they would otherwise replace wholesale, and
+   * their `types` join the tsconfig's own, each only when TypeScript resolves it as a type
+   * reference under the tsconfig's options (a `typeRoots` elsewhere may not reach it).
    *
    * @param ts - The compiler that reads the tsconfig.
    * @param overrides - Compiler options over the tsconfig's own.
-   * @returns The overrides, with the tsconfig's own paths under theirs.
+   * @returns The overrides, with the tsconfig's own paths under theirs and its own types first.
    * @throws {Error} When the tsconfig cannot be read.
    */
   public overridden(ts: TS, overrides: Overrides) {
+    const { options } = this.parse(ts);
+    const { types, ...rest } = overrides;
+    const own =
+      options.types ?? ts.getAutomaticTypeDirectiveNames(options, ts.sys);
+    const added = (Array.isArray(types) ? types : []).filter(
+      (name): name is string =>
+        typeof name === 'string' &&
+        !own.includes(name) &&
+        ts.resolveTypeReferenceDirective(name, this.file, options, ts.sys)
+          .resolvedTypeReferenceDirective !== undefined,
+    );
     return {
-      ...overrides,
+      ...rest,
+      ...(added.length > 0 ? { types: [...own, ...added] } : {}),
       paths: {
-        ...this.absolutePaths(this.parse(ts).options),
+        ...this.absolutePaths(options),
         ...(isRecord(overrides.paths) ? overrides.paths : {}),
       },
     };

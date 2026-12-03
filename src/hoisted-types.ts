@@ -52,6 +52,20 @@ export class HoistedTypes {
   }
 
   /**
+   * The compiler options the module declaration is emitted with: {@link paths}, and each hoisted
+   * package in `types`, so the program holds it under its own name where the tsconfig resolves it
+   * (see `Tsconfig.overridden`).
+   *
+   * @returns The options.
+   */
+  public async compilerOptions(): Promise<{
+    readonly paths: Record<string, string[]>;
+    readonly types: readonly string[];
+  }> {
+    return { paths: await this.paths(), types: NUXT_HOISTED_TYPES };
+  }
+
+  /**
    * Where a hoisted package is installed: the module's own copy, else its Nuxt packages' copy.
    *
    * @param name - The package.
