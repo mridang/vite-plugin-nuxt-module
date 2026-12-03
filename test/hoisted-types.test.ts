@@ -41,32 +41,3 @@ describe('HoistedTypes.paths', () => {
     ]);
   });
 });
-
-describe('HoistedTypes.compilerOptions', () => {
-  it("leaves the tsconfig's types to it when the module resolves @nuxt/schema", async () => {
-    const root = await tree({
-      ...starterModule,
-      'tsconfig.json': JSON.stringify({ compilerOptions: { types: ['node'] } }),
-      'node_modules/@nuxt/schema/package.json': JSON.stringify({
-        name: '@nuxt/schema',
-      }),
-    });
-    const options = await new HoistedTypes(root).compilerOptions(
-      nodePath.join(root, 'tsconfig.json'),
-    );
-    expect(Object.keys(options)).toEqual(['paths']);
-  });
-
-  it("keeps the tsconfig's own paths, made absolute, next to the hoisted ones", async () => {
-    const root = await tree({
-      ...starterModule,
-      'tsconfig.json': JSON.stringify({
-        compilerOptions: { paths: { '~/*': ['./src/*'] } },
-      }),
-    });
-    const options = await new HoistedTypes(root).compilerOptions(
-      nodePath.join(root, 'tsconfig.json'),
-    );
-    expect(options.paths?.['~/*']).toEqual([nodePath.join(root, 'src/*')]);
-  });
-});

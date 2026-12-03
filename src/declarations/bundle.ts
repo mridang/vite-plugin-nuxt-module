@@ -9,7 +9,9 @@ import {
 } from '../defaults.js';
 import { isRecord } from '../is-record.js';
 import { BuildPathGuard } from '../no-build-paths.js';
+import { PackageResolver } from '../resolve.js';
 import { DECLARATION_RE } from '../source-files.js';
+import { Tsconfig } from '../tsconfig.js';
 import { walk } from '../walk.js';
 import { WarningPolicy } from '../warning-policy.js';
 import { AssetDeclarations } from './asset-declarations.js';
@@ -29,7 +31,8 @@ export type { BundledTypesOptions } from './bundled-types-options.js';
  * engine `tsdown` uses). The sources are type-checked first and the written entry declarations
  * after, as a consumer reads them, with every declaration written file by file checked for imports
  * that do not resolve; `typeCheck` relaxes both, and the declarations are written
- * either way. A package that imports its own name has the self-reference mapped to its sources.
+ * either way. Each source is checked with the project that types it (see
+ * {@link Tsconfig.projects}), and the entries are declared with their own. A package that imports its own name has the self-reference mapped to its sources.
  */
 export class BundledDeclarations {
   /**
@@ -73,7 +76,6 @@ export class BundledDeclarations {
       o.root,
       o.outDir,
       path.resolve(o.root, sourceRoot),
-      o.tsconfig,
       o.entry,
     ).options();
     const compilerOptions = BundledDeclarations.merged(
@@ -82,18 +84,32 @@ export class BundledDeclarations {
     );
     const typeCheck = o.typeCheck ?? NUXT_TYPE_CHECK;
     const report = new TypeCheckReport(typeCheck, o.warn);
-    const checker = new TypeChecker(o.root, o.tsconfig, compilerOptions, o.vue);
+    const ts = o.vue?.ts ?? (await new PackageResolver(o.root).typescript());
+    const projects = new Tsconfig(o.tsconfig).projects(ts, [
+      ...Object.values(o.entry),
+      ...o.sources,
+    ]);
+    const [tsconfig = o.tsconfig] = projects.keys();
+    const entryOutputs = new Map(
+      Object.entries(o.entry).map(([name, file]) => [
+        path.join(o.outDir, `${name}${o.exts[0] ?? ''}`),
+        file,
+      ]),
+    );
     const sourceErrors =
       typeCheck === 'off'
         ? []
-        : await checker.sourceErrors(
-            o.sources,
-            new Map(
-              Object.entries(o.entry).map(([name, file]) => [
-                path.join(o.outDir, `${name}${o.exts[0] ?? ''}`),
-                file,
-              ]),
-            ),
+        : await [...projects].reduce<Promise<readonly string[]>>(
+            async (previous, [project, files]) => [
+              ...(await previous),
+              ...(await new TypeChecker(
+                o.root,
+                project,
+                compilerOptions,
+                o.vue,
+              ).sourceErrors(files, entryOutputs)),
+            ],
+            Promise.resolve([]),
           );
     if (sourceErrors.length > 0) {
       report.report(
@@ -105,7 +121,8 @@ export class BundledDeclarations {
         const sofar = await previous;
         const commonjs = extension === COMMONJS_EXTENSION;
         const bundle = await this.bundle(
-          compilerOptions,
+          new Tsconfig(tsconfig).overridden(ts, compilerOptions),
+          tsconfig,
           commonjs,
           commonjs ? (o.commonjsEntry ?? o.entry) : o.entry,
         );
@@ -123,7 +140,12 @@ export class BundledDeclarations {
     const errors =
       typeCheck === 'off'
         ? []
-        : await checker.declarationErrors(o.outDir, entries, declarations);
+        : await new TypeChecker(
+            o.root,
+            tsconfig,
+            compilerOptions,
+            o.vue,
+          ).declarationErrors(o.outDir, entries, declarations);
     if (errors.length > 0) {
       report.report(
         `declarations: the written declarations have ${errors.length} type error(s):\n${errors.join('\n')}`,
@@ -139,12 +161,14 @@ export class BundledDeclarations {
    * its CommonJS build sets `exports.default`.
    *
    * @param compilerOptions - The compiler options the declarations are emitted under.
+   * @param tsconfig - The tsconfig of the entries' project.
    * @param commonjs - Whether the bundle is the CommonJS declarations'.
    * @param entries - The entries the bundle declares.
    * @returns The bundle, not written yet.
    */
   private async bundle(
     compilerOptions: CompilerOverrides,
+    tsconfig: string,
     commonjs: boolean,
     entries: Readonly<Record<string, string>>,
   ): Promise<RolldownBuild> {
@@ -162,7 +186,7 @@ export class BundledDeclarations {
         ...(commonjs ? [CommonjsDefault.plugin()] : []),
         dts({
           emitDtsOnly: true,
-          tsconfig: o.tsconfig,
+          tsconfig,
           sourcemap: o.sourcemap ?? true,
           compilerOptions,
           ...(o.eager ? { eager: true } : {}),

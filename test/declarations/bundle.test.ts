@@ -77,6 +77,27 @@ describe('BundledDeclarations.emit', () => {
     ]);
   }, 60_000);
 
+  it('declares the entries with the project of a solution tsconfig that includes them', async () => {
+    const root = await fixture({
+      'package.json': JSON.stringify({ name: 'fx', type: 'module' }),
+      'tsconfig.json': JSON.stringify({
+        files: [],
+        references: [{ path: './tsconfig.node.json' }],
+      }),
+      'tsconfig.base.json': FIXTURE_TSCONFIG,
+      'tsconfig.node.json': JSON.stringify({
+        extends: './tsconfig.base.json',
+        compilerOptions: { paths: { '#options': ['./types/options.d.ts'] } },
+        include: ['src'],
+      }),
+      'types/options.d.ts': 'export interface Options {\n  n: number;\n}\n',
+      'src/index.ts':
+        'import type { Options } from "#options";\nexport const options: Options = { n: 1 };\n',
+    });
+    await emit(root);
+    expect(await output(root, 'dist/index.d.mts')).toContain('n: number');
+  });
+
   it('fails on a type error the declaration emit itself lets through', async () => {
     const root = await fixture({
       'package.json': JSON.stringify({ name: 'fx', type: 'module' }),

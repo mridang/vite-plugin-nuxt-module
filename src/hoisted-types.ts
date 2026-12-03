@@ -2,7 +2,6 @@ import path from 'node:path';
 
 import { firstFound } from './exists.js';
 import { PackageResolver } from './resolve.js';
-import { Tsconfig } from './tsconfig.js';
 
 /**
  * Packages a module's declaration names types from without depending on them: `defineNuxtModule()`
@@ -50,25 +49,6 @@ export class HoistedTypes {
       ),
       ...(nuxt ? { '#app/nuxt': [path.join(nuxt, 'dist/app/nuxt')] } : {}),
     };
-  }
-
-  /**
-   * The compiler options the module declaration is emitted with: `paths` gains {@link paths}
-   * under the tsconfig's own (made absolute). Everything else is the tsconfig's own.
-   *
-   * @param tsconfig - The module's tsconfig.
-   * @returns The options.
-   */
-  public async compilerOptions(tsconfig: string): Promise<{
-    readonly paths?: Record<string, string[]>;
-  }> {
-    const ts = await new PackageResolver(this.root).typescript();
-    const config = new Tsconfig(tsconfig);
-    const { options } = config.parse(ts);
-    const hoisted = await this.paths();
-    return Object.keys(hoisted).length > 0
-      ? { paths: { ...hoisted, ...config.absolutePaths(options) } }
-      : {};
   }
 
   /**

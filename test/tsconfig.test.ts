@@ -68,6 +68,92 @@ describe('Tsconfig.absolutePaths', () => {
   });
 });
 
+describe('Tsconfig.projects', () => {
+  it('gives each file the project of a solution tsconfig that includes it, as TypeScript does', async () => {
+    const root = await fixture({
+      'package.json': '{}',
+      'tsconfig.json': JSON.stringify({
+        files: [],
+        references: [
+          { path: './tsconfig.app.json' },
+          { path: './tsconfig.server.json' },
+        ],
+      }),
+      'tsconfig.app.json': JSON.stringify({ include: ['src/app'] }),
+      'tsconfig.server.json': JSON.stringify({ include: ['src/server'] }),
+      'src/app/a.ts': '',
+      'src/app/C.vue': '',
+      'src/server/s.ts': '',
+      'src/module.ts': '',
+    });
+    const ts = await new PackageResolver(root).typescript();
+    const file = (name: string) => nodePath.join(root, name);
+    expect(
+      new Tsconfig(file('tsconfig.json')).projects(ts, [
+        file('src/app/a.ts'),
+        file('src/server/s.ts'),
+        file('src/app/C.vue'),
+        file('src/module.ts'),
+      ]),
+    ).toEqual(
+      new Map([
+        [
+          file('tsconfig.app.json'),
+          [file('src/app/a.ts'), file('src/app/C.vue')],
+        ],
+        [file('tsconfig.server.json'), [file('src/server/s.ts')]],
+        [file('tsconfig.json'), [file('src/module.ts')]],
+      ]),
+    );
+  });
+
+  it('keeps the files a tsconfig includes itself with it, before its references', async () => {
+    const root = await fixture({
+      'package.json': '{}',
+      'tsconfig.json': JSON.stringify({
+        include: ['src'],
+        references: [{ path: './tsconfig.other.json' }],
+      }),
+      'tsconfig.other.json': JSON.stringify({ include: ['src'] }),
+      'src/a.ts': '',
+    });
+    const ts = await new PackageResolver(root).typescript();
+    expect(
+      new Tsconfig(nodePath.join(root, 'tsconfig.json')).projects(ts, [
+        nodePath.join(root, 'src/a.ts'),
+      ]),
+    ).toEqual(
+      new Map([
+        [
+          nodePath.join(root, 'tsconfig.json'),
+          [nodePath.join(root, 'src/a.ts')],
+        ],
+      ]),
+    );
+  });
+});
+
+describe('Tsconfig.overridden', () => {
+  it("puts the overrides' paths over the tsconfig's own, made absolute", async () => {
+    const root = await fixture({
+      'package.json': '{}',
+      'tsconfig.json': JSON.stringify({
+        compilerOptions: { paths: { '~/*': ['./src/*'], a: ['./own'] } },
+      }),
+    });
+    const ts = await new PackageResolver(root).typescript();
+    expect(
+      new Tsconfig(nodePath.join(root, 'tsconfig.json')).overridden(ts, {
+        strict: true,
+        paths: { a: ['/hoisted'] },
+      }),
+    ).toEqual({
+      strict: true,
+      paths: { '~/*': [nodePath.join(root, 'src/*')], a: ['/hoisted'] },
+    });
+  });
+});
+
 describe('Tsconfig.locate', () => {
   const tree = async (files: Record<string, string>): Promise<string> => {
     const dir = await realpath(

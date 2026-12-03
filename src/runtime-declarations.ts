@@ -17,6 +17,7 @@ import { Tsconfig } from './tsconfig.js';
 import type { TypeCheck } from './defaults.js';
 import type { OutsideSources } from './outside-sources.js';
 import type { TypeCheckWarn } from './declarations/type-check-report.js';
+import type { WrittenFile } from './no-build-paths.js';
 import type { SpecifierScope } from './specifier-rewriter.js';
 import type TS from 'typescript';
 
@@ -42,9 +43,9 @@ export interface RuntimeDeclarationsOptions {
 }
 
 /**
- * The runtime's `.d.ts`, emitted in process like `mkdist` does: one program over the runtime's
- * scripts (`.js` included) and `.vue` files, read through `vue-tsc`, with the ambient declarations
- * the tsconfig compiles with. A declaration the compiler cannot emit fails the build, and so does an
+ * The runtime's `.d.ts`, emitted in process like `mkdist` does: a program over the runtime's
+ * scripts (`.js` included) and `.vue` files, read through `vue-tsc`, per project that types them
+ * (see {@link Tsconfig.projects}), with the ambient declarations that project compiles with. A declaration the compiler cannot emit fails the build, and so does an
  * import it cannot resolve (`#imports` before `prepare`), unless `typeCheck` relaxes that. Relative
  * specifiers then get explicit extensions and `#app` imports become `nuxt/app`. A source outside
  * the runtime that only a declaration imports ships its declaration too, unless a bundled entry
@@ -83,6 +84,37 @@ export class RuntimeDeclarations {
       return;
     }
     const ts = vue?.ts ?? (await new PackageResolver(o.root).typescript());
+    const shipped = await [
+      ...new Tsconfig(tsconfig).projects(ts, inputs),
+    ].reduce<Promise<readonly WrittenFile[]>>(
+      async (previous, [project, files]) => [
+        ...(await previous),
+        ...(await this.emitProject(ts, vue, project, files)),
+      ],
+      Promise.resolve([]),
+    );
+    new BuildPathGuard(posixPath(searchForWorkspaceRoot(o.root))).assert(
+      shipped,
+    );
+  }
+
+  /**
+   * Emits and writes the declarations of the files one project types.
+   *
+   * @param ts - The compiler.
+   * @param vue - Vue's language tools, when the runtime has `.vue` files.
+   * @param tsconfig - The project's tsconfig.
+   * @param inputs - The absolute files it types.
+   * @returns The files written.
+   * @throws {Error} When a declaration cannot be emitted, or an import does not resolve under `strict`.
+   */
+  private async emitProject(
+    ts: typeof TS,
+    vue: VueTools | undefined,
+    tsconfig: string,
+    inputs: readonly string[],
+  ): Promise<readonly WrittenFile[]> {
+    const o = this.options;
     const project = new Tsconfig(tsconfig).parse(ts);
     const options = DeclarationEmit.compilerOptions(project.options);
     const written = new Map<string, string>();
@@ -140,17 +172,14 @@ export class RuntimeDeclarations {
       },
       new GlobalAliases(ts, program),
     );
-    const shipped = await [...inputs, ...Object.keys(declared)].reduce<
-      Promise<readonly (readonly [string, string])[]>
+    return [...inputs, ...Object.keys(declared)].reduce<
+      Promise<readonly WrittenFile[]>
     >(
       async (previous, input) => [
         ...(await previous),
         ...(await files.write(input, written)),
       ],
       Promise.resolve([]),
-    );
-    new BuildPathGuard(posixPath(searchForWorkspaceRoot(o.root))).assert(
-      shipped,
     );
   }
 
