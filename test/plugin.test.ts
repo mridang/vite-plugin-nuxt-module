@@ -533,6 +533,18 @@ describe('nuxtModule CommonJS entries', () => {
     expect(await output(root, 'dist/module.d.cts')).toContain('export = ');
   }, 60_000);
 
+  it('declares the module.exports of a module that also exports types as export =', async () => {
+    const root = await fixture({
+      ...files,
+      'src/module.ts':
+        'export interface ModuleOptions {\n  key?: string;\n}\nexport default Object.assign((_o: ModuleOptions): void => {}, { getMeta: async () => ({ configKey: "mod" }) });\n',
+    });
+    await buildFixture(root, { entry, commonjs: true });
+    expect(await output(root, 'dist/module.d.cts')).toContain(
+      'export type { ModuleOptions };\n}\nexport = _default;',
+    );
+  }, 60_000);
+
   it('builds a module that mixes default and named exports as CommonJS, declaring each by name', async () => {
     const root = await fixture({
       ...files,

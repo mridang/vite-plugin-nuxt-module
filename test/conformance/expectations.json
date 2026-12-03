@@ -106,7 +106,7 @@
     "moduleJson": true,
     "runtime": false,
     "exports": true,
-    "types": false,
+    "types": true,
     "smoke": true
   },
   "html-validator": {
