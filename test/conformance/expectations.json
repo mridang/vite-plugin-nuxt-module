@@ -32,7 +32,7 @@
   "icon": {
     "strict": true,
     "built": true,
-    "files": false,
+    "files": true,
     "moduleJson": true,
     "runtime": false,
     "exports": true,
@@ -72,7 +72,7 @@
   "content": {
     "strict": true,
     "built": true,
-    "files": false,
+    "files": true,
     "moduleJson": true,
     "runtime": false,
     "exports": false,

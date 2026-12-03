@@ -60,10 +60,14 @@ export class BundledDeclarations {
   /**
    * Checks the sources, writes the declarations and checks what was written.
    *
+   * @param written - Writes what else ships beside the bundled declarations (the types entry,
+   * which runtime declarations can import), once they are written and before they are checked.
    * @returns Nothing once written.
    * @throws {Error} On a type error under `strict`, or a declaration warning not allowed.
    */
-  public async emit(): Promise<void> {
+  public async emit(
+    written: () => Promise<void> = async () => {},
+  ): Promise<void> {
     const o = this.options;
     const sourceRoot = o.sourceRoot ?? SOURCE_ROOT;
     const selfReference = await new SelfReference(
@@ -97,7 +101,7 @@ export class BundledDeclarations {
         `declarations: ${sourceErrors.length} type error(s):\n${sourceErrors.join('\n')}`,
       );
     }
-    const written = await o.exts.reduce<Promise<readonly string[]>>(
+    const entries = await o.exts.reduce<Promise<readonly string[]>>(
       async (previous, extension) => {
         const sofar = await previous;
         const commonjs = extension === COMMONJS_EXTENSION;
@@ -112,6 +116,7 @@ export class BundledDeclarations {
       },
       Promise.resolve([]),
     );
+    await written();
     const outputs = await walk(o.outDir);
     const declarations = outputs
       .filter((file) => DECLARATION_RE.test(file))
@@ -119,7 +124,7 @@ export class BundledDeclarations {
     const errors =
       typeCheck === 'off'
         ? []
-        : await checker.declarationErrors(o.outDir, written, declarations);
+        : await checker.declarationErrors(o.outDir, entries, declarations);
     if (errors.length > 0) {
       report.report(
         `declarations: the written declarations have ${errors.length} type error(s):\n${errors.join('\n')}`,
