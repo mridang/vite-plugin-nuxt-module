@@ -445,6 +445,14 @@ describe('nuxtModule builds', () => {
     );
   }, 60_000);
 
+  it('writes no .d.ts copy of a bundled entry by default, as module-builder does', async () => {
+    const root = await fixture(files);
+    await buildFixture(root);
+    expect(await pathExists(nodePath.join(root, 'dist/module.d.ts'))).toBe(
+      false,
+    );
+  }, 60_000);
+
   it('writes no declarations with dts: false', async () => {
     const root = await fixture(files);
     await buildFixture(root, { dts: false });
