@@ -183,7 +183,7 @@ export const CONFORMANCE_MODULES: readonly ConformanceModule[] = [
     tag: 'v1.2.1',
     baseline: ['pnpm run build'],
     options:
-      "{ prepare: true, runtimeDir: false, external: ['element-plus', 'element-plus/es/component'] }",
+      "{ prepare: true, runtimeDir: false, external: ['element-plus', 'element-plus/es/component'], dts: { compatible: true } }",
     devDependencies: [],
     before: ['pnpm run dev:prepare'],
     after: [],

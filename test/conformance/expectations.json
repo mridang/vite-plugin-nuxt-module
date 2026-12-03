@@ -92,7 +92,7 @@
   "element-plus": {
     "strict": false,
     "built": true,
-    "files": false,
+    "files": true,
     "moduleJson": true,
     "runtime": true,
     "exports": false,
