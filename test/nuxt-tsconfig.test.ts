@@ -64,6 +64,62 @@ describe('TsconfigChain.missing', () => {
   });
 });
 
+describe('TsconfigChain.unresolved', () => {
+  it('lists every file the chain names that does not exist', async () => {
+    const root = await tree({
+      'tsconfig.json':
+        '{ "extends": ["./a.json", "./b.json"], "references": [{ "path": "./c" }] }',
+    });
+    expect(
+      await TsconfigChain.unresolved(ts, nodePath.join(root, 'tsconfig.json')),
+    ).toEqual([
+      nodePath.join(root, 'c'),
+      nodePath.join(root, 'a.json'),
+      nodePath.join(root, 'b.json'),
+    ]);
+  });
+});
+
+describe('TsconfigChain.pendingNuxtRoots', () => {
+  it('names the playground whose generated tsconfig the chain extends', async () => {
+    const root = await tree({
+      'tsconfig.json': '{ "extends": "./playground/.nuxt/tsconfig.json" }',
+      'playground/nuxt.config.ts': 'export default {};',
+    });
+    expect(await new TsconfigChain(root, undefined).pendingNuxtRoots()).toEqual(
+      [nodePath.join(root, 'playground')],
+    );
+  });
+
+  it('names nothing for a .nuxt in the package root, which prepare writes', async () => {
+    const root = await tree({
+      'tsconfig.json': '{ "extends": "./.nuxt/tsconfig.json" }',
+    });
+    expect(await new TsconfigChain(root, undefined).pendingNuxtRoots()).toEqual(
+      [],
+    );
+  });
+
+  it('names nothing once the playground has its generated tsconfig', async () => {
+    const root = await tree({
+      'tsconfig.json': '{ "extends": "./playground/.nuxt/tsconfig.json" }',
+      'playground/.nuxt/tsconfig.json': '{}',
+    });
+    expect(await new TsconfigChain(root, undefined).pendingNuxtRoots()).toEqual(
+      [],
+    );
+  });
+
+  it('names nothing for a playground directory that does not exist', async () => {
+    const root = await tree({
+      'tsconfig.json': '{ "extends": "./playground/.nuxt/tsconfig.json" }',
+    });
+    expect(await new TsconfigChain(root, undefined).pendingNuxtRoots()).toEqual(
+      [],
+    );
+  });
+});
+
 describe('TsconfigChain.effective', () => {
   it('uses a config whose chain is complete as it is', async () => {
     const root = await tree({ 'tsconfig.json': '{}', 'package.json': '{}' });

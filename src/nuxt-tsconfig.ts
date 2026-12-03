@@ -2,7 +2,7 @@ import { stat } from 'node:fs/promises';
 import path from 'node:path';
 
 import { NUXT_BUILD_DIR, PROJECT_TSCONFIG } from './defaults.js';
-import { exists, firstFound } from './exists.js';
+import { exists } from './exists.js';
 import { isRecord } from './is-record.js';
 import { PackageResolver } from './resolve.js';
 import { Tsconfig } from './tsconfig.js';
@@ -61,9 +61,7 @@ export class TsconfigChain {
   ) {}
 
   /**
-   * The first file `file` extends or references by path (recursively) that does not exist. Each
-   * file is read as TypeScript reads it (comments, trailing commas, a byte-order mark), without
-   * applying its chain; package `extends` (`"@nuxt/tsconfig"`) are left to TypeScript.
+   * The first file `file` extends or references by path (recursively) that does not exist.
    *
    * @param ts - The compiler that reads the files.
    * @param file - The tsconfig at the start of the chain.
@@ -74,8 +72,24 @@ export class TsconfigChain {
     ts: TS,
     file: string,
   ): Promise<string | undefined> {
+    const unresolved = await TsconfigChain.unresolved(ts, file);
+    return unresolved.at(0);
+  }
+
+  /**
+   * Every file `file` extends or references by path (recursively) that does not exist, in the
+   * order the chain names them. Each file is read as TypeScript reads it (comments, trailing
+   * commas, a byte-order mark), without applying its chain; package `extends` (`"@nuxt/tsconfig"`)
+   * are left to TypeScript.
+   *
+   * @param ts - The compiler that reads the files.
+   * @param file - The tsconfig at the start of the chain.
+   * @returns The missing files, none when the chain is complete.
+   * @throws {Error} When a file in the chain cannot be read.
+   */
+  public static async unresolved(ts: TS, file: string): Promise<string[]> {
     if (!(await isFile(file))) {
-      return file;
+      return [file];
     }
     const read = ts.readConfigFile(file, ts.sys.readFile.bind(ts.sys));
     if (read.error) {
@@ -89,9 +103,8 @@ export class TsconfigChain {
         `cannot read ${file}: its references are not a list of paths`,
       );
     }
-    const missingReference = await firstFound(
-      config.references ?? [],
-      async (reference) => {
+    const references = await Promise.all(
+      (config.references ?? []).map(async (reference) => {
         const target = path.resolve(path.dirname(file), reference.path);
         const found = await Promise.all([
           isFile(target),
@@ -99,28 +112,31 @@ export class TsconfigChain {
           isFile(path.join(target, PROJECT_TSCONFIG)),
         ]);
         return found.some(Boolean) ? undefined : target;
-      },
+      }),
     );
-    if (missingReference) {
-      return missingReference;
-    }
     const extended: unknown[] = Array.isArray(config.extends)
       ? config.extends
       : [config.extends];
-    return firstFound(extended, async (entry): Promise<string | undefined> => {
-      if (
-        typeof entry !== 'string' ||
-        !(entry.startsWith('.') || path.isAbsolute(entry))
-      ) {
-        return undefined;
-      }
-      const target = path.resolve(path.dirname(file), entry);
-      const next =
-        (await isFile(target)) || target.endsWith('.json')
-          ? target
-          : `${target}.json`;
-      return TsconfigChain.missing(ts, next);
-    });
+    const chained = await Promise.all(
+      extended.map(async (entry): Promise<string[]> => {
+        if (
+          typeof entry !== 'string' ||
+          !(entry.startsWith('.') || path.isAbsolute(entry))
+        ) {
+          return [];
+        }
+        const target = path.resolve(path.dirname(file), entry);
+        const next =
+          (await isFile(target)) || target.endsWith('.json')
+            ? target
+            : `${target}.json`;
+        return TsconfigChain.unresolved(ts, next);
+      }),
+    );
+    return [
+      ...references.filter((target) => target !== undefined),
+      ...chained.flat(),
+    ];
   }
 
   /**
@@ -142,6 +158,38 @@ export class TsconfigChain {
       throw new Error(this.brokenMessage(base, missing));
     }
     return base;
+  }
+
+  /**
+   * The directories, other than the package's own, that hold a `.nuxt` the chain extends which is
+   * not written yet, and which exist. `nuxi prepare` writes only its own root's `.nuxt`, so each of
+   * these is prepared as well (a playground the module's tsconfig extends, for one).
+   *
+   * @returns Their absolute paths, each once.
+   * @throws {Error} When the chain cannot be read.
+   */
+  public async pendingNuxtRoots(): Promise<string[]> {
+    const base = await Tsconfig.locate(this.root, this.name);
+    if (!base) {
+      return [];
+    }
+    const ts = await new PackageResolver(this.root).anyTypeScript();
+    const own = path.resolve(this.root);
+    const unresolved = await TsconfigChain.unresolved(ts, base);
+    const directories = [
+      ...new Set(
+        unresolved
+          .filter(
+            (file) => path.basename(path.dirname(file)) === NUXT_BUILD_DIR,
+          )
+          .map((file) => path.dirname(path.dirname(file)))
+          .filter((directory) => directory !== own),
+      ),
+    ];
+    const present = await Promise.all(
+      directories.map(async (directory) => exists(directory)),
+    );
+    return directories.filter((_, index) => present[index]);
   }
 
   /**
