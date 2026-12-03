@@ -78,14 +78,14 @@ export class TypeChecker {
       ? { ...project.options, allowNonTsExtensions: true }
       : project.options;
     const host = new SourceHost(ts, options, outputs).create();
+    const shipped = ProgramFiles.reachable(
+      createProgram({ rootNames: sources, options, host }),
+    );
     const program = createProgram({
       rootNames: [...new Set([...project.fileNames, ...sources])],
       options,
       host,
     });
-    const shipped = ProgramFiles.reachable(
-      createProgram({ rootNames: sources, options, host }),
-    );
     return this.errors(ts, [
       ...project.errors,
       ...program.getOptionsDiagnostics(),
