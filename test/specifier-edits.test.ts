@@ -31,6 +31,30 @@ describe('SpecifierEdits.edits', () => {
     );
   });
 
+  it('finds the specifiers of the require calls of a CommonJS module', async () => {
+    const code =
+      'const a = require("./a");\nrequire(\'./b\');\nconst c = require("pkg");\n';
+    expect(
+      SpecifierEdits.apply(
+        code,
+        await new SpecifierEdits(code, 'js').edits(to),
+      ),
+    ).toBe(
+      'const a = require("../a");\nrequire(\'../b\');\nconst c = require("pkg");\n',
+    );
+  });
+
+  it('leaves calls of other functions and of a require member alone', async () => {
+    const code =
+      'load("./a");\nmodule.require("./b");\nrequire(name);\nrequire.resolve("./c");\n';
+    expect(
+      SpecifierEdits.apply(
+        code,
+        await new SpecifierEdits(code, 'js').edits(to),
+      ),
+    ).toBe(code);
+  });
+
   it('leaves strings that merely look like imports alone', async () => {
     const code =
       'const text = \'from "./a"\';\n// import "./b"\nexport const c = import_("./c");\n';

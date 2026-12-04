@@ -9,6 +9,9 @@ interface AstNode {
   readonly end?: number;
   readonly source?: AstNode | null;
   readonly value?: unknown;
+  readonly name?: string;
+  readonly callee?: AstNode;
+  readonly arguments?: readonly AstNode[];
 }
 
 /** Node types whose `source` is a module specifier: imports, re-exports, `import()` and `import("x").T` types. */
@@ -19,6 +22,9 @@ const IMPORTING_NODES: ReadonlySet<string> = new Set([
   'ImportExpression',
   'TSImportType',
 ]);
+
+/** The function a CommonJS module imports through: its first argument is a module specifier. */
+const REQUIRE = 'require';
 
 /** The language the parser reads a module as. */
 export type ParserLang = 'js' | 'jsx' | 'ts' | 'tsx' | 'dts';
@@ -140,10 +146,7 @@ export class SpecifierEdits {
       return value.flatMap((item) => SpecifierEdits.visit(item));
     }
     const node: AstNode = value;
-    const source =
-      node.type && IMPORTING_NODES.has(node.type) && node.source
-        ? node.source
-        : undefined;
+    const source = SpecifierEdits.source(node);
     const own =
       typeof source?.value === 'string' &&
       source.start !== undefined &&
@@ -156,6 +159,27 @@ export class SpecifierEdits {
         key !== 'source' || !source ? SpecifierEdits.visit(child) : [],
       ),
     ];
+  }
+
+  /**
+   * The node holding a node's module specifier: the `source` of an import, re-export, `import()`
+   * or import type, or the first argument of a CommonJS `require()` call.
+   *
+   * @param node - The node.
+   * @returns The specifier's node, when the node imports a module.
+   */
+  private static source(node: AstNode): AstNode | undefined {
+    if (node.type && IMPORTING_NODES.has(node.type)) {
+      return node.source ?? undefined;
+    }
+    if (
+      node.type === 'CallExpression' &&
+      node.callee?.type === 'Identifier' &&
+      node.callee.name === REQUIRE
+    ) {
+      return node.arguments?.[0];
+    }
+    return undefined;
   }
 
   /**
