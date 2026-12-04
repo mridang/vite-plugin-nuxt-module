@@ -17,6 +17,22 @@ describe('RuntimeSpecifiers.render', () => {
     expect(view?.code).toBe(`import { x } from "${expected}";`);
   });
 
+  it.each([
+    ['module.cjs', './runtime/x.js'],
+    ['shared/a.cjs', '../runtime/x.js'],
+  ])(
+    'requires a runtime file from the CommonJS chunk %s as %s',
+    async (fileName, expected) => {
+      const view = await RuntimeSpecifiers.render(
+        'let x = require("nuxt-module-runtime:x.js");\nrequire("nuxt-module-runtime:x.js");',
+        fileName,
+      );
+      expect(view?.code).toBe(
+        `let x = require("${expected}");\nrequire("${expected}");`,
+      );
+    },
+  );
+
   it('leaves a chunk without runtime imports alone', async () => {
     expect(
       await RuntimeSpecifiers.render(
