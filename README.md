@@ -35,14 +35,14 @@ export default defineConfig({
 
 `vite build` then writes, into `dist/`:
 
-| File                         | What it is                                                                                                                                                                           |
-| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `module.mjs`, `module.d.mts` | The module (`src/module.ts`), bundled, with its declarations bundled too.                                                                                                            |
-| `<name>.mjs`, `<name>.d.mts` | One per extra `entry`, bundled the same way. Code they share goes to `shared/<package>.[hash].mjs`, a lazily imported module to `chunks/`, as unbuild names them.                    |
-| `<name>.cjs`, `<name>.d.cts` | With `commonjs`, a CommonJS copy of each bundled entry (only those `exports` gives a `require` target, when it gives any), and its declaration.                                      |
-| `runtime/**`                 | The runtime directory (`src/runtime`), **file by file**: the consuming Nuxt app compiles it, so it is never bundled.                                                                 |
-| `module.json`                | What the module's `getMeta()` returns, plus the package name and version, and what built it.                                                                                         |
-| `types.d.mts`                | The type entry (`ModuleOptions`, the hook and runtime config shims, a line re-exporting the values and one the types), always, as module-builder writes it (`types.d.ts` for `.js`). |
+| File                         | What it is                                                                                                                                                                                                              |
+| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `module.mjs`, `module.d.mts` | The module (`src/module.ts`), bundled, with its declarations bundled too.                                                                                                                                               |
+| `<name>.mjs`, `<name>.d.mts` | One per extra `entry`, bundled the same way. Code they share goes to `shared/<package>.[hash].mjs`, a lazily imported module to `chunks/`, as unbuild names them. An entry another entry imports stays in its own file. |
+| `<name>.cjs`, `<name>.d.cts` | With `commonjs`, a CommonJS copy of each bundled entry (only those `exports` gives a `require` target, when it gives any), and its declaration.                                                                         |
+| `runtime/**`                 | The runtime directory (`src/runtime`), **file by file**: the consuming Nuxt app compiles it, so it is never bundled.                                                                                                    |
+| `module.json`                | What the module's `getMeta()` returns, plus the package name and version, and what built it.                                                                                                                            |
+| `types.d.mts`                | The type entry (`ModuleOptions`, the hook and runtime config shims, a line re-exporting the values and one the types), always, as module-builder writes it (`types.d.ts` for `.js`).                                    |
 
 The options are described [below](#options).
 
@@ -208,7 +208,9 @@ There is no `build.config.ts` and no hook option: a step module-builder ran arou
 `rollup:done` hook, a script chained after `nuxt-module-build build`) is an ordinary Vite plugin in
 the module's own Vite config, listed after `nuxtModule()`. Its `closeBundle` runs once the bundle is
 written, with Vite's own tools at hand. color-mode, for example, minifies a script it inlines into
-the page, which its `prepack` did with `esbuild --minify`:
+the page, which its `prepack` did with `esbuild --minify`. The script is a template whose
+`<%= options.x %>` strings are filled in later, so it is minified without `compress`, which would
+treat each such string as the constant it is at build time and drop the checks on it:
 
 ```ts
 // vite.config.ts
@@ -222,7 +224,10 @@ const minifiedScript: Plugin = {
   apply: 'build',
   async closeBundle() {
     const code = await readFile('src/script.js', 'utf8');
-    await writeFile('dist/script.min.js', minifySync('script.js', code).code);
+    const { code: minified } = minifySync('script.js', code, {
+      compress: false,
+    });
+    await writeFile('dist/script.min.js', minified);
   },
 };
 
@@ -277,18 +282,22 @@ the resolved options between them. They apply to `vite build` only.
 3. **`nuxt-module:runtime-externals`** (`RuntimeExternals`) turns an import of a runtime file into an
    external with a stand-in specifier, and renders it relative to the importing chunk once the chunk is
    written (`RuntimeSpecifiers`).
-4. **`nuxt-module:implicit-dependencies`** (`ImplicitDependencies`) warns for each package inlined into
+4. **`nuxt-module:entry-externals`** (`EntryExternals`) turns an import of an entry's module into an
+   external with a stand-in specifier, rendered as the path to that entry's file once the chunk is
+   written, so the entry's code stays in its own file as Rollup keeps it (and its `import.meta.url`
+   names the output directory, not `shared/`).
+5. **`nuxt-module:implicit-dependencies`** (`ImplicitDependencies`) warns for each package inlined into
    the bundle that the module does not depend on.
-5. **`nuxt-module:no-build-paths`** (`BuildPathGuard`) fails the build when an emitted file names the
+6. **`nuxt-module:no-build-paths`** (`BuildPathGuard`) fails the build when an emitted file names the
    build machine's path.
-6. **`nuxt-module:runtime`** writes `runtime/` after the bundle (`RuntimeBuild`): each file is
+7. **`nuxt-module:runtime`** writes `runtime/` after the bundle (`RuntimeBuild`): each file is
    transpiled (`ScriptTranspiler`), rewritten (`SpecifierRewriter`), compiled (`SassCompiler`,
    `SfcTransformer`) or copied, the sources it imports from outside it are written next to the entries
    (`OutsideSources`), then its declarations are emitted (`RuntimeDeclarations`).
-7. **`nuxt-module:outputs`** writes the bundled declarations (`BundledDeclarations`, with
+8. **`nuxt-module:outputs`** writes the bundled declarations (`BundledDeclarations`, with
    `rolldown-plugin-dts`), `module.json` (`ModuleJson`) and `types.d.mts` (`TypesEntry`).
 
-Steps 6 and 7 run in `closeBundle` (`AfterBuildStep`), in plugin order, and only when the build
+Steps 7 and 8 run in `closeBundle` (`AfterBuildStep`), in plugin order, and only when the build
 succeeded.
 
 ### Where the code is

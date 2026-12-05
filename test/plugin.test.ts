@@ -1,3 +1,4 @@
+import { execFile } from 'node:child_process';
 import {
   mkdir,
   mkdtemp,
@@ -9,6 +10,8 @@ import {
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import nodePath from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { promisify } from 'node:util';
 import { describe, expect, it } from '@jest/globals';
 
 import { createLogger } from 'vite';
@@ -101,6 +104,7 @@ describe('nuxtModule', () => {
       ['nuxt-module:warnings', 'build'],
       ['nuxt-module:config', 'build'],
       ['nuxt-module:runtime-externals', 'build'],
+      ['nuxt-module:entry-externals', 'build'],
       ['nuxt-module:implicit-dependencies', 'build'],
       ['nuxt-module:commonjs-prune', 'build'],
       ['nuxt-module:no-build-paths', 'build'],
@@ -472,6 +476,30 @@ describe('nuxtModule builds', () => {
     await buildFixture(root, { sourcemap: true });
     expect(await pathExists(nodePath.join(root, 'dist/module.mjs.map'))).toBe(
       true,
+    );
+  }, 60_000);
+
+  it('keeps an entry another entry imports in its own file, so its import.meta.url names the output directory', async () => {
+    const root = await fixture({
+      ...files,
+      'src/unplugin.ts':
+        'import { plugins } from "./plugins.js";\nexport const runtimeDir = new URL("./runtime", import.meta.url).href;\nexport const plugin = (): number => plugins();\n',
+      'src/plugins.ts': 'export const plugins = (): number => 1;\n',
+      'src/vite.ts':
+        'import { plugin } from "./unplugin.js";\nexport default (): number => plugin();\n',
+    });
+    await buildFixture(root, {
+      entry: { unplugin: 'src/unplugin.ts', vite: 'src/vite.ts' },
+    });
+    const { stdout } = await promisify(execFile)(process.execPath, [
+      '--input-type=module',
+      '--eval',
+      `const { runtimeDir } = await import(${JSON.stringify(
+        pathToFileURL(nodePath.join(root, 'dist/unplugin.mjs')).href,
+      )});\nprocess.stdout.write(runtimeDir);`,
+    ]);
+    expect(stdout).toBe(
+      pathToFileURL(nodePath.join(root, 'dist/runtime')).href,
     );
   }, 60_000);
 });
