@@ -50,7 +50,7 @@ export const CONFORMANCE_MODULES: readonly ConformanceModule[] = [
         "import { minifySync } from 'vite';",
       ],
       plugins: [
-        "{ name: 'minified-script', apply: 'build', async closeBundle() { const code = await readFile('src/script.js', 'utf8'); await writeFile('dist/script.min.js', minifySync('script.js', code).code); } }",
+        "{ name: 'minified-script', apply: 'build', async closeBundle() { const code = await readFile('src/script.js', 'utf8'); await writeFile('dist/script.min.js', minifySync('script.js', code, { compress: false }).code); } }",
       ],
     },
     app: { dependencies: [], routes: { '/': 200, '/feature': 200 } },

@@ -208,7 +208,9 @@ There is no `build.config.ts` and no hook option: a step module-builder ran arou
 `rollup:done` hook, a script chained after `nuxt-module-build build`) is an ordinary Vite plugin in
 the module's own Vite config, listed after `nuxtModule()`. Its `closeBundle` runs once the bundle is
 written, with Vite's own tools at hand. color-mode, for example, minifies a script it inlines into
-the page, which its `prepack` did with `esbuild --minify`:
+the page, which its `prepack` did with `esbuild --minify`. The script is a template whose
+`<%= options.x %>` strings are filled in later, so it is minified without `compress`, which would
+treat each such string as the constant it is at build time and drop the checks on it:
 
 ```ts
 // vite.config.ts
@@ -222,7 +224,10 @@ const minifiedScript: Plugin = {
   apply: 'build',
   async closeBundle() {
     const code = await readFile('src/script.js', 'utf8');
-    await writeFile('dist/script.min.js', minifySync('script.js', code).code);
+    const { code: minified } = minifySync('script.js', code, {
+      compress: false,
+    });
+    await writeFile('dist/script.min.js', minified);
   },
 };
 
