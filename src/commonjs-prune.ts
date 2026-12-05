@@ -1,4 +1,5 @@
 import { PLUGIN_PREFIX } from './defaults.js';
+import { EntryExternals } from './entry-externals.js';
 import type { OutputBundle } from 'rolldown';
 import type { Plugin } from 'vite';
 
@@ -28,6 +29,17 @@ export class CommonjsPrune {
           return;
         }
         const wanted = names();
+        const entryFiles = new Map(
+          Object.values(bundle).flatMap((file) =>
+            file.type === 'chunk' && file.isEntry
+              ? [[file.name, file.fileName] as const]
+              : [],
+          ),
+        );
+        const fileOf = (name: string): string | undefined => {
+          const entry = EntryExternals.nameOf(name);
+          return entry === undefined ? name : entryFiles.get(entry);
+        };
         const reach = (
           fileNames: readonly string[],
           kept: ReadonlySet<string>,
@@ -40,9 +52,13 @@ export class CommonjsPrune {
             fresh.flatMap((fileName) => {
               const file = bundle[fileName];
               return file.type === 'chunk'
-                ? [...file.imports, ...file.dynamicImports].filter((name) =>
-                    Object.hasOwn(bundle, name),
-                  )
+                ? [...file.imports, ...file.dynamicImports].flatMap((name) => {
+                    const imported = fileOf(name);
+                    return imported !== undefined &&
+                      Object.hasOwn(bundle, imported)
+                      ? [imported]
+                      : [];
+                  })
                 : [];
             }),
             new Set([...kept, ...fresh]),

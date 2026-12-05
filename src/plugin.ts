@@ -3,6 +3,7 @@ import path from 'node:path';
 import { BuildOutcome } from './build-outcome.js';
 import { CommonjsPrune } from './commonjs-prune.js';
 import { OUT_DIR, PLUGIN_PREFIX } from './defaults.js';
+import { EntryExternals } from './entry-externals.js';
 import { ImplicitDependencies } from './implicit-dependencies.js';
 import { LoggedWarnings } from './logged-warnings.js';
 import { ModuleOutputs } from './module-outputs.js';
@@ -58,6 +59,7 @@ class NuxtModuleBuild {
       logged.plugin(),
       this.configPlugin(logged),
       RuntimeExternals.vitePlugin(() => this.current().runtimeDir),
+      EntryExternals.vitePlugin(() => this.current().entry),
       new ImplicitDependencies(current).plugin(),
       new CommonjsPrune(() => this.current().commonjsEntries).plugin(),
       BuildPathGuard.plugin(() => this.current().root),

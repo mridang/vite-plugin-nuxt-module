@@ -50,6 +50,21 @@ describe('CommonjsPrune.plugin', () => {
     ).toEqual(['module.cjs', 'shared.cjs']);
   });
 
+  it('keeps an entry another kept entry imports by its stand-in, with its chunks', () => {
+    expect(
+      prune(
+        ['vite'],
+        'cjs',
+        Object.fromEntries([
+          chunk('vite', 'vite.cjs', ['nuxt-module-entry:unplugin']),
+          chunk('unplugin', 'unplugin.cjs', ['shared.cjs']),
+          chunk('shared', 'shared.cjs', [], false),
+          chunk('module', 'module.cjs'),
+        ]),
+      ),
+    ).toEqual(['vite.cjs', 'unplugin.cjs', 'shared.cjs']);
+  });
+
   it('keeps an entry whose imports name a module outside the bundle', () => {
     expect(
       prune(
