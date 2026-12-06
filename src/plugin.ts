@@ -117,6 +117,6 @@ class NuxtModuleBuild {
  * @param options - The build's options.
  * @returns The plugins.
  */
-export function nuxtModule(options?: NuxtModuleOptions, label?: string): Plugin[] {
+export function nuxtModule(options?: NuxtModuleOptions, label?: string): Plugin[] | undefined {
   return new NuxtModuleBuild(options).plugins();
 }
