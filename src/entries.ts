@@ -5,7 +5,7 @@ import { posixPath } from './posix-path.js';
 const DIRECTORY_OR_EXTENSION_PATTERN = /^.*\/|\.[^.]+$/gu;
 
 /** Entry files, listed (each named after its file) or as an `{ outputName: file }` map (names may contain `/`). */
-export type EntryOption = readonly string[] | Readonly<Record<string, string>>;
+export type EntryOption = readonly string[] | Readonly<Record<string, string>> | string;
 
 /** The bundled entries of a module, by output name. */
 export abstract class EntryMap {
