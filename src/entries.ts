@@ -60,9 +60,7 @@ export abstract class EntryMap {
    * @param other - More entries.
    * @returns Both.
    */
-  public with(other: EntryMap): EntryMap {
-    return new EntryMap({ ...this.entries, ...other.entries });
-  }
+  public abstract with(other: EntryMap): EntryMap;
 
   /**
    * The entries with their files resolved against `root`, spelled like Vite's module ids.
