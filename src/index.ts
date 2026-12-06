@@ -18,4 +18,4 @@ export type { EntryOption } from './entries.js';
 export type { NuxtModuleOptions } from './options.js';
 export { nuxtModule } from './plugin.js';
 export { EntryMap } from './entries.js';
-export interface EntryLike<T = string> { readonly entries: Readonly<Record<string, T>>; readonly size: number; }
+export interface EntryLike<T extends string = string> { readonly entries: Readonly<Record<string, T>>; readonly size: number; }
