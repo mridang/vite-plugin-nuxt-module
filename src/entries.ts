@@ -70,7 +70,7 @@ export class EntryMap {
    * @param root - The package's directory.
    * @returns Each absolute file, by output name.
    */
-  public resolved(root: string): Readonly<Record<string, string>> {
+  protected resolved(root: string): Readonly<Record<string, string>> {
     return Object.fromEntries(
       Object.entries(this.entries).map(([name, file]) => [
         name,
