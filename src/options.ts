@@ -5,7 +5,7 @@ import type { Matcher } from './matchers.js';
 /** Options of {@link nuxtModule}. Each default is a named constant in `defaults.ts`. */
 export interface NuxtModuleOptions {
   /** The module entry, relative to the project root, bundled to `<outDir>/module<extension>` (default `src/module.ts`). */
-  readonly module?: string;
+  readonly module: string;
 
   /**
    * Further bundled entries next to the module (`{ server: "src/server.ts" }`, or a list named after
