@@ -10,7 +10,6 @@ export {
   NUXT_COMMONJS,
   NUXT_SOURCEMAP,
   NUXT_TYPE_CHECK,
-  OUT_DIR,
   SOURCE_ROOT,
   TYPE_CHECK_MODES,
 } from './defaults.js';
