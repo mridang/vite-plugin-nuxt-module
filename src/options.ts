@@ -60,6 +60,7 @@ export interface NuxtModuleOptions {
   readonly target?: string;
   /** Whether to write source maps, for the JS and the declarations (default off, like `@nuxt/module-builder`). */
   readonly sourcemap?: boolean;
+  readonly quiet?: boolean;
 
   /**
    * Declaration output. `false` skips every `.d.ts`. `compatible` also writes each bundled entry's `.d.mts` as `.d.ts`
