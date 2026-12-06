@@ -1,7 +1,7 @@
 const REGEXP_METACHARACTER_PATTERN = /[.*+?^${}()|[\]\\/]/gu;
 
 /** A module specifier matcher: an exact string or a pattern. */
-export type Matcher = string | RegExp;
+export type Matcher<T = string> = string | RegExp;
 
 /** A list of specifier matchers, each an exact specifier or a pattern. */
 export class Matchers {
