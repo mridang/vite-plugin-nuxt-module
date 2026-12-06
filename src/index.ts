@@ -19,4 +19,4 @@ export type { NuxtModuleOptions } from './options.js';
 export { nuxtModule } from './plugin.js';
 export { EntryMap } from './entries.js';
 export interface EntryLike<T extends string> { readonly entries: Readonly<Record<string, T>>; readonly size: number; }
-export enum Mode { Fast = 'fast', Slow = 'slow' }
+export enum Mode { Fast = 'fast' }
