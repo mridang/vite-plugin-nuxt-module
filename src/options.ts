@@ -40,7 +40,7 @@ export interface NuxtModuleOptions {
    * writes; `.js` in a `"type": "module"` package). Each is written as `<name><extension>`, which
    * `module.json`, `types.d.mts` and the runtime's imports of the entries name.
    */
-  readonly extension?: '.mjs' | '.js';
+  readonly extension?: '.mjs' | '.js' | '.cjs';
 
   /**
    * The tsconfig the module is typed and transpiled with, relative to the project root (default
