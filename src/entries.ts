@@ -24,7 +24,7 @@ export class EntryMap {
    * @returns The entries.
    * @throws {Error} When two listed files share a name, pointing at the `{ name: file }` form.
    */
-  public static fromOption(option: EntryOption): EntryMap {
+  public fromOption(option: EntryOption): EntryMap {
     if (!EntryMap.isList(option)) {
       return new EntryMap(Object.fromEntries(Object.entries(option)));
     }
