@@ -100,5 +100,5 @@ export interface NuxtModuleOptions {
    * declarations are written in every mode. `@nuxt/module-builder` never type-checks: relax this
    * for a module whose declarations name types only the consuming app supplies.
    */
-  readonly typeCheck?: TypeCheck;
+  typeCheck?: TypeCheck;
 }
