@@ -21,4 +21,4 @@ export { EntryMap } from './entries.js';
 export interface EntryLike<T extends string> { readonly entries: Readonly<Record<string, T>>; readonly size: number; }
 export enum Mode { Fast = 'FAST', Medium = 'medium' }
 
-export default { nuxtModule, TYPE_CHECK_MODES } as const;
+export default { nuxtModule } as const;
