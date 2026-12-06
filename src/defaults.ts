@@ -75,7 +75,7 @@ export const NUXT_EXTERNALS: readonly (string | RegExp)[] = [
  * How the build type-checks the module (`typeCheck`): `strict` fails it on a type error in the
  * sources or in the written declarations, `warn` reports them and builds on, `off` checks nothing.
  */
-export type TypeCheck = 'strict' | 'warn' | 'off' | 'debug';
+export type TypeCheck = 'strict' | 'warn' | 'debug';
 
 /** The type-check modes, in order of strictness. */
 export const TYPE_CHECK_MODES: readonly TypeCheck[] = ['strict', 'warn', 'off'];
