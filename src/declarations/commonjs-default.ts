@@ -32,7 +32,10 @@ interface Rewritten {
  * only for an entry with no other exports at all; next to type exports it keeps `export default`,
  * which types `require()` as `{ default }`. `@nuxt/module-builder` writes `export =` beside
  * `export type`, which TypeScript rejects (TS2309), so the types move onto a namespace merged with
- * the default instead, where `import type { Name }` still finds them.
+ * the default instead, where `import type { Name }` still finds them. A type the chunk imports
+ * cannot go there: TypeScript takes a namespace that re-exports an import for a value, which then
+ * redeclares the default (TS2451), and an alias would drop the type's parameters. Such an entry
+ * keeps `export default` beside its type exports, as `@nuxt/module-builder` writes it.
  */
 export class CommonjsDefault {
   /**
@@ -40,8 +43,9 @@ export class CommonjsDefault {
    * declared as `export =`, and its type exports declared on a namespace merged with it.
    *
    * @param code - The chunk's code.
-   * @returns The rewritten chunk, or `null` when it exports a value besides its default,
-   * re-exports from another module, exports no default value or no type, or is `export =` already.
+   * @returns The rewritten chunk, or `null` when it exports a value besides its default, exports
+   * an imported binding or re-exports from another module, exports no default value or no type,
+   * or is `export =` already.
    */
   public static rewrite(code: string): Rewritten | null {
     const { body } = parseAst(code, { lang: 'dts', sourceType: 'module' });
@@ -50,25 +54,20 @@ export class CommonjsDefault {
     const isType = (node: Statement | null): node is TypeDeclaration =>
       node?.type === 'TSInterfaceDeclaration' ||
       node?.type === 'TSTypeAliasDeclaration';
-    const imports = body.flatMap((node) =>
-      node.type === 'ImportDeclaration'
-        ? node.specifiers.map((specifier) => ({
-            local: specifier.local.name,
-            typeOnly:
-              node.importKind === 'type' ||
-              (specifier.type === 'ImportSpecifier' &&
-                specifier.importKind === 'type'),
-          }))
-        : [],
+    const imports = new Set(
+      body.flatMap((node) =>
+        node.type === 'ImportDeclaration'
+          ? node.specifiers.map((specifier) => specifier.local.name)
+          : [],
+      ),
     );
-    const types = new Set([
-      ...imports.flatMap((entry) => (entry.typeOnly ? [entry.local] : [])),
-      ...body.flatMap((node) => {
+    const types = new Set(
+      body.flatMap((node) => {
         const declared =
           node.type === 'ExportNamedDeclaration' ? node.declaration : node;
         return isType(declared) ? [declared.id.name] : [];
       }),
-    ]);
+    );
     const exported = body.flatMap((node): Exported[] => {
       if (node.type === 'ExportDefaultDeclaration') {
         return [
@@ -97,7 +96,7 @@ export class CommonjsDefault {
         if (name === 'default') {
           return typeOnly ? { kind: 'other' } : { kind: 'default', local };
         }
-        return typeOnly || types.has(local)
+        return !imports.has(local) && (typeOnly || types.has(local))
           ? {
               kind: 'type',
               specifier: local === name ? local : `${local} as ${name}`,
@@ -114,11 +113,7 @@ export class CommonjsDefault {
     const local = defaults.length === 1 ? defaults.at(0) : undefined;
     const unsupported =
       named.length === 0 || exported.some((entry) => entry.kind === 'other');
-    if (
-      local === undefined ||
-      unsupported ||
-      imports.some((entry) => entry.local === local)
-    ) {
+    if (local === undefined || unsupported || imports.has(local)) {
       return null;
     }
     const rewritten = body

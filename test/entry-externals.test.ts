@@ -8,6 +8,9 @@ describe('EntryExternals.render', () => {
     ['nested/vite.mjs', '../unplugin.mjs'],
     ['shared/a.b.mjs', '../unplugin.mjs'],
     ['vite.js', './unplugin.js'],
+    ['vite.d.mts', './unplugin.mjs'],
+    ['shared/a.d.cts', '../unplugin.cjs'],
+    ['vite.d.ts', './unplugin.js'],
   ])('imports an entry from %s as %s', async (fileName, expected) => {
     const view = await EntryExternals.render(
       'import { x } from "nuxt-module-entry:unplugin";',
