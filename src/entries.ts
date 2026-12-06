@@ -13,7 +13,7 @@ export class EntryMap {
    * @param entries - Each entry's file, by output name.
    */
   public constructor(
-    public readonly entries: Readonly<Record<string, string>>,
+    public entries: Readonly<Record<string, string>>,
   ) {}
 
   /**
