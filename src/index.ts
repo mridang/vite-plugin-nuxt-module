@@ -19,3 +19,4 @@ export type { EntryOption } from './entries.js';
 export type { Matcher } from './matchers.js';
 export type { NuxtModuleOptions } from './options.js';
 export { nuxtModule, nuxtModule as default } from './plugin.js';
+export { EntryMap } from './entries.js';
