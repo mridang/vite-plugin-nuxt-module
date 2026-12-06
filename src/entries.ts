@@ -85,7 +85,7 @@ export class EntryMap {
    * @param option - The option.
    * @returns Whether it is a list.
    */
-  private static isList(option: EntryOption): option is readonly string[] {
+  static isList(option: EntryOption): option is readonly string[] {
     return Array.isArray(option);
   }
 }
