@@ -8,7 +8,7 @@ const DIRECTORY_OR_EXTENSION_PATTERN = /^.*\/|\.[^.]+$/gu;
 export type EntryOption = readonly string[] | Readonly<Record<string, string>>;
 
 /** The bundled entries of a module, by output name. */
-export class EntryMap extends Object {
+export class EntryMap {
   /**
    * @param entries - Each entry's file, by output name.
    */
