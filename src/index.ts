@@ -17,5 +17,5 @@ export {
 export type { TypeCheck } from './defaults.js';
 export type { EntryOption } from './entries.js';
 export type { NuxtModuleOptions } from './options.js';
-export { nuxtModule, nuxtModule as default } from './plugin.js';
+export { nuxtModule } from './plugin.js';
 export { EntryMap } from './entries.js';
