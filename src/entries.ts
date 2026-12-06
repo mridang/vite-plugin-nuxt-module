@@ -8,7 +8,9 @@ const DIRECTORY_OR_EXTENSION_PATTERN = /^.*\/|\.[^.]+$/gu;
 export type EntryOption = readonly string[] | Readonly<Record<string, string>> | string;
 
 /** The bundled entries of a module, by output name. */
-export abstract class EntryMap {
+import type { EntryLike } from './index.js';
+
+export abstract class EntryMap implements EntryLike {
   /**
    * @param entries - Each entry's file, by output name.
    */
