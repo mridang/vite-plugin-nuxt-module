@@ -252,7 +252,9 @@ The conformance suite builds color-mode this way. A step that should run before 
 - A `.d.cts` that declares its default export as `export =` declares the entry's type exports on a
   namespace merged with the default, where module-builder writes `export type` beside `export =`,
   which TypeScript rejects (TS2309). Next to other value exports it keeps `export default`, as the
-  CommonJS build sets `exports.default`, where module-builder writes `export =`.
+  CommonJS build sets `exports.default`, where module-builder writes `export =`. An entry that
+  exports a type it imports keeps `export default`, as module-builder writes it: a namespace that
+  re-exports an import counts as a value and redeclares the default (TS2451).
 - An inferred import type can name a package's root where module-builder names a subpath
   (`import("nitropack")` for `import("nitropack/types")`, `import("@nuxt/schema")` for
   `import("nuxt/schema")`): TypeScript picks the specifier, and the plugin keeps its choice.
@@ -285,7 +287,8 @@ the resolved options between them. They apply to `vite build` only.
 4. **`nuxt-module:entry-externals`** (`EntryExternals`) turns an import of an entry's module into an
    external with a stand-in specifier, rendered as the path to that entry's file once the chunk is
    written, so the entry's code stays in its own file as Rollup keeps it (and its `import.meta.url`
-   names the output directory, not `shared/`).
+   names the output directory, not `shared/`). The declaration bundle does the same, so a
+   declaration imports another entry's types from that entry's declaration.
 5. **`nuxt-module:implicit-dependencies`** (`ImplicitDependencies`) warns for each package inlined into
    the bundle that the module does not depend on.
 6. **`nuxt-module:no-build-paths`** (`BuildPathGuard`) fails the build when an emitted file names the

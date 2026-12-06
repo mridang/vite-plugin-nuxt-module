@@ -7,6 +7,7 @@ import {
   NUXT_TYPE_CHECK,
   SOURCE_ROOT,
 } from '../defaults.js';
+import { EntryExternals } from '../entry-externals.js';
 import { isRecord } from '../is-record.js';
 import { BuildPathGuard } from '../no-build-paths.js';
 import { PackageResolver } from '../resolve.js';
@@ -180,6 +181,7 @@ export class BundledDeclarations {
       external: [...o.external],
       plugins: [
         ...(o.plugins ?? []),
+        EntryExternals.declarationPlugin(entries),
         AssetDeclarations.plugin(),
         BuildPathGuard.plugin(() => o.root) as RolldownPlugin,
         new DeclarationFinisher().plugin(),

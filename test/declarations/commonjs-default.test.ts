@@ -13,13 +13,13 @@ describe('CommonjsDefault.rewrite', () => {
     );
   });
 
-  it('keeps renamed and imported type exports by name', () => {
+  it('keeps renamed type exports by name', () => {
     expect(
       CommonjsDefault.rewrite(
-        'import type { Schema } from "s";\nimport { type Other } from "o";\ninterface Local {}\ndeclare function main(): void;\nexport { type Schema, Other as Renamed, Local, main as default };\n',
+        'interface Other {}\ninterface Local {}\ndeclare function main(): void;\nexport { type Other as Renamed, Local, main as default };\n',
       )?.code,
     ).toContain(
-      'declare namespace main {\n  export type { Schema, Other as Renamed, Local };\n}\nexport = main;\n',
+      'declare namespace main {\n  export type { Other as Renamed, Local };\n}\nexport = main;\n',
     );
   });
 
@@ -51,6 +51,14 @@ describe('CommonjsDefault.rewrite', () => {
     [
       'an imported value re-exported',
       'import { a } from "a";\ninterface B {}\ndeclare const _default: () => void;\nexport { a, type B, _default as default };\n',
+    ],
+    [
+      'a type-only import re-exported',
+      'import type { Schema } from "s";\ninterface B {}\ndeclare const _default: () => void;\nexport { type Schema, type B, _default as default };\n',
+    ],
+    [
+      'an inline type import re-exported under another name',
+      'import { type Other } from "./shared/x.cjs";\ndeclare const _default: () => void;\nexport { Other as Renamed, _default as default };\n',
     ],
     [
       'an imported default',
