@@ -60,6 +60,7 @@ export interface NuxtModuleOptions {
   readonly target?: string;
   /** Whether to write source maps, for the JS and the declarations (default off, like `@nuxt/module-builder`). */
   readonly sourcemap?: boolean;
+  readonly outputName: string;
   readonly quiet?: boolean;
 
   /**
