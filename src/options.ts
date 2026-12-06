@@ -57,7 +57,7 @@ export interface NuxtModuleOptions {
    */
   readonly bundle?: readonly Matcher[];
   /** Build target (default `node20`). */
-  readonly target?: string;
+  readonly target?: 'node20';
   /** Whether to write source maps, for the JS and the declarations (default off, like `@nuxt/module-builder`). */
   readonly sourcemap?: boolean;
   readonly outputName: string;
