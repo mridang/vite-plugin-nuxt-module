@@ -309,6 +309,106 @@ describe('BundledDeclarations.emit re-exports', () => {
     });
     expect(await output(root, 'dist/index.d.mts')).toContain('from "fx/sub"');
   }, 60_000);
+
+  it.each([
+    ['dist/index.d.mts', 'import { Arrayable } from "./util.mjs"'],
+    ['dist/index.d.cts', 'import { Arrayable } from "./util.cjs"'],
+  ])(
+    'imports in %s the types of another entry that star re-exports a package from that entry',
+    async (declaration, expected) => {
+      const root = await fixture(
+        {
+          'package.json': JSON.stringify({ name: 'fx', type: 'module' }),
+          'tsconfig.json': FIXTURE_TSCONFIG,
+          'node_modules/dep/package.json': JSON.stringify({
+            name: 'dep',
+            types: './index.d.ts',
+          }),
+          'node_modules/dep/index.d.ts':
+            'export type Arrayable<T> = T | T[];\n',
+          'src/util.ts':
+            'export type * from "dep";\nexport const asArray = <T>(value: T | T[]): T[] => (Array.isArray(value) ? value : [value]);\n',
+          'src/index.ts':
+            'import type { Arrayable } from "./util";\nexport interface Options {\n  allow: Arrayable<string>;\n}\nexport const allow = (options: Options): string[] => [options.allow].flat();\n',
+        },
+        { link: ['typescript'] },
+      );
+      const entry = {
+        index: path.join(root, 'src/index.ts'),
+        util: path.join(root, 'src/util.ts'),
+      };
+      await emit(root, [DEP_PATTERN], {
+        entry,
+        sources: Object.values(entry),
+        exts: ['.mjs', '.cjs'],
+        commonjsEntry: entry,
+      });
+      expect(await output(root, declaration)).toContain(expected);
+    },
+    60_000,
+  );
+
+  it('names another entry in an inferred import type by its declaration', async () => {
+    const root = await fixture({
+      'package.json': JSON.stringify({ name: 'fx', type: 'module' }),
+      'tsconfig.json': FIXTURE_TSCONFIG,
+      'src/unplugin.ts':
+        'export interface Options {\n  a: string;\n}\nexport const plugin = (options?: Options): string => options?.a ?? "";\n',
+      'src/vite.ts':
+        'import { plugin } from "./unplugin";\nexport const vite = plugin;\n',
+    });
+    const entry = {
+      unplugin: path.join(root, 'src/unplugin.ts'),
+      vite: path.join(root, 'src/vite.ts'),
+    };
+    await emit(root, [], { entry, sources: Object.values(entry) });
+    expect(await output(root, 'dist/vite.d.mts')).not.toContain(
+      'import("./unplugin")',
+    );
+  }, 60_000);
+
+  it('keeps the types a module of an entry imports back from that entry in its own declaration', async () => {
+    const root = await fixture({
+      'package.json': JSON.stringify({ name: 'fx', type: 'module' }),
+      'tsconfig.json': FIXTURE_TSCONFIG,
+      'src/types.ts':
+        'import type { Options } from "./index";\nexport type Setup = (options: Options) => void;\n',
+      'src/index.ts':
+        'import type { Setup } from "./types";\nexport interface Options {\n  n: number;\n}\nexport const setup: Setup = () => {};\n',
+      'src/util.ts': 'export const one = (): number => 1;\n',
+    });
+    const entry = {
+      index: path.join(root, 'src/index.ts'),
+      util: path.join(root, 'src/util.ts'),
+    };
+    await emit(root, [], { entry, sources: Object.values(entry) });
+    expect(await output(root, 'dist/index.d.mts')).not.toContain(
+      'from "./index.mjs"',
+    );
+  }, 60_000);
+
+  it('keeps export default beside a type a CommonJS entry exports from a shared chunk', async () => {
+    const root = await fixture({
+      'package.json': JSON.stringify({ name: 'fx', type: 'module' }),
+      'tsconfig.json': FIXTURE_TSCONFIG,
+      'src/options.ts': 'export interface Options {\n  n: number;\n}\n',
+      'src/index.ts':
+        'import type { Options } from "./options";\nexport type { Options };\nexport default (options: Options): number => options.n;\n',
+      'src/other.ts':
+        'import type { Options } from "./options";\nexport type { Options };\nexport default (options: Options): string => String(options.n);\n',
+    });
+    const entry = {
+      index: path.join(root, 'src/index.ts'),
+      other: path.join(root, 'src/other.ts'),
+    };
+    await emit(root, [], {
+      entry,
+      sources: Object.values(entry),
+      exts: ['.mjs', '.cjs'],
+      commonjsEntry: entry,
+    });
+    expect(await output(root, 'dist/index.d.cts')).toContain('as default };');
+  }, 60_000);
 });
 
 describe('BundledDeclarations.emit assets', () => {
