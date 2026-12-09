@@ -1,3 +1,4 @@
+import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { rolldown } from 'rolldown';
 import { dts } from 'rolldown-plugin-dts';
@@ -26,6 +27,9 @@ import type { CompilerOverrides } from './type-checker.js';
 import type { RolldownBuild, RolldownPlugin } from 'rolldown';
 
 export type { BundledTypesOptions } from './bundled-types-options.js';
+
+/** A declaration the bundle writes, or its source map. */
+const DECLARATION_OUTPUT_RE = /\.d\.[cm]?ts(?:\.map)?$/u;
 
 /**
  * One bundled declaration file per entry and extension, written with `rolldown-plugin-dts` (the
@@ -155,8 +159,11 @@ export class BundledDeclarations {
   }
 
   /**
-   * The declaration bundle of the entries. The CommonJS declarations (`.d.cts`) are a bundle of
-   * their own: an entry whose only value export is its default declares it as `export =`, the
+   * The declaration bundle of the entries, configured as `tsdown` configures `rolldown-plugin-dts`.
+   * The ES declarations come from a regular build of the sources, as in `tsdown`'s ES build, and
+   * only they are written (see {@link write}): Rolldown orders an entry's imports by that build's
+   * module graph, so a declarations-only build would order them differently. The CommonJS
+   * declarations (`.d.cts`) are a declarations-only bundle of their own, as in `tsdown`'s: an entry whose only value export is its default declares it as `export =`, the
    * `module.exports` of its CommonJS build, with any type exports on a namespace merged with it
    * (see {@link CommonjsDefault}). An entry with other value exports keeps `export default`, as
    * its CommonJS build sets `exports.default`.
@@ -187,7 +194,7 @@ export class BundledDeclarations {
         new DeclarationFinisher().plugin(),
         ...(commonjs ? [CommonjsDefault.plugin()] : []),
         dts({
-          emitDtsOnly: true,
+          ...(commonjs ? { dtsOnly: true } : {}),
           tsconfig,
           sourcemap: o.sourcemap ?? true,
           compilerOptions,
@@ -204,6 +211,8 @@ export class BundledDeclarations {
   /**
    * Writes the bundle's declarations for one JS extension. Shared chunks keep their real export
    * names: mangled ones would be what editors show for every type that crosses a chunk boundary.
+   * The JavaScript the bundle builds beside the declarations is not written: Vite writes the
+   * module's own.
    *
    * @param bundle - The declaration bundle.
    * @param extension - The JS extension the declarations sit next to.
@@ -214,7 +223,7 @@ export class BundledDeclarations {
     extension: string,
   ): Promise<readonly string[]> {
     const o = this.options;
-    const { output } = await bundle.write({
+    const { output } = await bundle.generate({
       dir: o.outDir,
       format: 'es',
       entryFileNames: `[name]${extension}`,
@@ -223,7 +232,20 @@ export class BundledDeclarations {
       sourcemap: o.sourcemap ?? true,
       minifyInternalExports: false,
     });
-    return output.flatMap((file) =>
+    const declarations = output.filter((file) =>
+      DECLARATION_OUTPUT_RE.test(file.fileName),
+    );
+    await Promise.all(
+      declarations.map(async (file) => {
+        const target = path.join(o.outDir, file.fileName);
+        await mkdir(path.dirname(target), { recursive: true });
+        await writeFile(
+          target,
+          file.type === 'chunk' ? file.code : file.source,
+        );
+      }),
+    );
+    return declarations.flatMap((file) =>
       file.type === 'chunk' && file.isEntry
         ? [path.join(o.outDir, file.fileName)]
         : [],

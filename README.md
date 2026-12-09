@@ -301,7 +301,8 @@ the resolved options between them. They apply to `vite build` only.
    `SfcTransformer`) or copied, the sources it imports from outside it are written next to the entries
    (`OutsideSources`), then its declarations are emitted (`RuntimeDeclarations`).
 8. **`nuxt-module:outputs`** writes the bundled declarations (`BundledDeclarations`, with
-   `rolldown-plugin-dts`), `module.json` (`ModuleJson`) and `types.d.mts` (`TypesEntry`).
+   `rolldown-plugin-dts` configured as `tsdown` configures it, so each entry's imports keep
+   module-builder 2's order), `module.json` (`ModuleJson`) and `types.d.mts` (`TypesEntry`).
 
 Steps 7 and 8 run in `closeBundle` (`AfterBuildStep`), in plugin order, and only when the build
 succeeded.
