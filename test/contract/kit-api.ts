@@ -47,12 +47,7 @@ export const KIT_API = {
     excluded:
       'a prerendered static route is byte-identical to the rendered one',
   },
-  addRendererPlugin: {
-    excluded:
-      'registers a runtime server file like addServerPlugin, which is covered',
-  },
   addRouteMiddleware: 'covered',
-  addRsbuildPlugin: { excluded: OTHER_BUNDLER },
   addRspackPlugin: { excluded: OTHER_BUNDLER },
   addServerHandler: 'covered',
   addServerImports: 'covered',
@@ -82,7 +77,6 @@ export const KIT_API = {
   },
   extendPages: 'covered',
   extendRouteRules: 'covered',
-  extendRsbuildConfig: { excluded: OTHER_BUNDLER },
   extendRspackConfig: { excluded: OTHER_BUNDLER },
   extendViteConfig: 'covered',
   extendWebpackConfig: { excluded: OTHER_BUNDLER },
