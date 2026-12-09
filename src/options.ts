@@ -84,6 +84,10 @@ export interface NuxtModuleOptions {
    * Run `nuxi prepare` first: Nuxt loads the module and writes `.nuxt/` (its tsconfig, `#app`,
    * `#imports`, `#build/*` types), which the module's tsconfig extends. Each other directory whose
    * `.nuxt/tsconfig.json` the chain extends (a playground) is prepared first, without the module.
+   * If the root `tsconfig.json` has `references`, the module uses the `@nuxt/module-builder` 2
+   * layout, and the prepare writes what `nuxt-module-build prepare` 2 writes (the tsconfigs of the
+   * parts, `.nuxt/nuxt.module.d.ts`, `.nuxt/module-builder`). Otherwise it prepares as version 1
+   * does, with a stub in place of the built module.
    * Off by default, as in `nuxt-module-build build`: a module usually prepares in `dev:prepare`, and
    * a build whose tsconfig chain is missing `.nuxt/tsconfig.json` fails saying so.
    */

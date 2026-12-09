@@ -12,6 +12,10 @@ import { afterEach, describe, expect, it } from '@jest/globals';
 
 import { ModulePreparation, PREPARE_OVERRIDES } from '../src/prepare.js';
 import { isRecord } from '../src/is-record.js';
+import {
+  REFERENCES_TSCONFIG,
+  referencesModule,
+} from './utils/references-module.js';
 import { pathExists } from './utils/fs.js';
 
 const INSTALLED_IN_PATTERN = /installed in/u;
@@ -229,4 +233,148 @@ describe('ModulePreparation.run', () => {
       'export default "built";\n',
     );
   }, 30_000);
+});
+
+describe('ModulePreparation.run with a tsconfig that references the parts', () => {
+  it("runs nuxi prepare with nuxt-module-build 2's overrides", async () => {
+    const root = await tree({
+      'package.json': JSON.stringify({ name: 'mod' }),
+      'tsconfig.json': REFERENCES_TSCONFIG,
+      'src/module.ts': 'export default {};\n',
+      ...fakeJiti,
+      ...fakeCli('node_modules/@nuxt/cli', 'own'),
+    });
+    await new ModulePreparation(root, 'src/module.ts').run();
+    const { overrides, modules } = await loaded(root);
+    expect([
+      overrides.buildDir,
+      overrides.typesDir,
+      overrides.compatibilityDate,
+      overrides.typescript,
+      overrides.imports,
+      modules,
+    ]).toEqual([
+      nodePath.join(root, '.nuxt'),
+      nodePath.join(root, '.nuxt'),
+      PREPARE_OVERRIDES.compatibilityDate,
+      {
+        builder: 'shared',
+        tsConfig: { exclude: [nodePath.join(root, 'dist')] },
+      },
+      { autoImport: false },
+      ['object', 'function'],
+    ]);
+  }, 30_000);
+
+  it("writes module-builder's types over the module's sources", async () => {
+    const root = await tree({
+      'package.json': JSON.stringify({ name: 'mod' }),
+      'tsconfig.json': REFERENCES_TSCONFIG,
+      'src/module.ts': 'export default {};\n',
+      ...fakeJiti,
+      ...fakeCli('node_modules/@nuxt/cli', 'own'),
+    });
+    await new ModulePreparation(root, 'src/module.ts').run();
+    expect(
+      await readFile(
+        nodePath.join(root, '.nuxt/module-builder/module.d.mts'),
+        'utf8',
+      ),
+    ).toBe(
+      "export * from '../../src/module.js'\nexport { default } from '../../src/module.js'\n",
+    );
+  }, 30_000);
+
+  it('installs the module from its sources, with no stub for the build', async () => {
+    const root = await tree({
+      'package.json': JSON.stringify({ name: 'mod' }),
+      'tsconfig.json': REFERENCES_TSCONFIG,
+      'src/module.ts': 'export default {};\n',
+      ...fakeJiti,
+      ...fakeCli(
+        'node_modules/@nuxt/cli',
+        'own',
+        '  const { existsSync } = await import("node:fs");\n  await writeFile(join(cwd, "stubbed.json"), JSON.stringify(existsSync(join(cwd, "dist/module.mjs"))));',
+      ),
+    });
+    await new ModulePreparation(
+      root,
+      'src/module.ts',
+      nodePath.join(root, 'dist/module.mjs'),
+    ).run();
+    expect(
+      JSON.parse(await readFile(nodePath.join(root, 'stubbed.json'), 'utf8')),
+    ).toBe(false);
+  }, 30_000);
+
+  it("fails with Nuxt's output when the prepare fails", async () => {
+    const root = await tree({
+      'package.json': JSON.stringify({ name: 'mod' }),
+      'tsconfig.json': REFERENCES_TSCONFIG,
+      'src/module.ts': 'export default {};\n',
+      ...fakeJiti,
+      ...fakeCli(
+        'node_modules/@nuxt/cli',
+        'own',
+        '  throw new Error("module setup failed");',
+      ),
+    });
+    await expect(
+      new ModulePreparation(root, 'src/module.ts').run(),
+    ).rejects.toThrow(MODULE_SETUP_FAILED_PATTERN);
+  }, 30_000);
+});
+
+describe('ModulePreparation.run on a real Nuxt', () => {
+  it('writes the .nuxt that nuxt-module-build 2 prepare writes', async () => {
+    const root = await referencesModule();
+    await new ModulePreparation(root, 'src/module.ts').run();
+    const compilerOptions = async (
+      file: string,
+    ): Promise<Record<string, unknown>> => {
+      const config: unknown = JSON.parse(
+        await readFile(nodePath.join(root, '.nuxt', file), 'utf8'),
+      );
+      return isRecord(config) && isRecord(config.compilerOptions)
+        ? config.compilerOptions
+        : {};
+    };
+    const node = await compilerOptions('tsconfig.node.json');
+    const app = await compilerOptions('tsconfig.app.json');
+    const paths = (
+      options: Record<string, unknown>,
+    ): Record<string, unknown> =>
+      isRecord(options.paths) ? options.paths : {};
+    expect([
+      node.erasableSyntaxOnly,
+      paths(node)['#imports'],
+      paths(app)['references-module'],
+      paths(app)['references-module/server'],
+      await pathExists(nodePath.join(root, '.nuxt/nuxt.module.d.ts')),
+      await pathExists(
+        nodePath.join(
+          root,
+          '.nuxt/module-builder/declarations/src/module.d.ts',
+        ),
+      ),
+      await pathExists(
+        nodePath.join(
+          root,
+          '.nuxt/module-builder/declarations/src/server.d.ts',
+        ),
+      ),
+      await readFile(nodePath.join(root, '.nuxt/nuxt.d.ts'), 'utf8').then(
+        (dts) => dts.includes('references-module'),
+      ),
+    ]).toEqual([
+      true,
+      ['./imports'],
+      ['./module-builder/declarations/types.d.mts'],
+      ['./module-builder/declarations/src/server.d.ts'],
+      true,
+      true,
+      true,
+      false,
+    ]);
+  }, 180_000);
 });

@@ -33,7 +33,7 @@ export class ModuleStub {
    * @returns Whether it wrote one (and so should remove it).
    */
   public async write(): Promise<boolean> {
-    const jiti = await this.jiti();
+    const jiti = await ModuleStub.jiti(this.root);
     if (jiti === undefined || (await exists(this.file))) {
       return false;
     }
@@ -63,10 +63,11 @@ export class ModuleStub {
   /**
    * `jiti`'s entry: the module's own, else the copy its Nuxt packages bring.
    *
+   * @param root - The module's directory.
    * @returns The entry file, when one is installed.
    */
-  private async jiti(): Promise<string | undefined> {
-    const resolver = new PackageResolver(this.root);
+  public static async jiti(root: string): Promise<string | undefined> {
+    const resolver = new PackageResolver(root);
     return (
       (await resolver.find('jiti')) ??
       firstFound(JITI_CARRIERS, async (name) => {
