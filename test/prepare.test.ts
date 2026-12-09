@@ -4,6 +4,7 @@ import {
   readFile,
   realpath,
   rm,
+  utimes,
   writeFile,
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -16,7 +17,7 @@ import {
   REFERENCES_TSCONFIG,
   referencesModule,
 } from './utils/references-module.js';
-import { pathExists } from './utils/fs.js';
+import { modifiedAt, pathExists } from './utils/fs.js';
 
 const INSTALLED_IN_PATTERN = /installed in/u;
 const MODULE_SETUP_FAILED_PATTERN = /module setup failed/u;
@@ -232,6 +233,53 @@ describe('ModulePreparation.run', () => {
     expect(await readFile(nodePath.join(root, 'dist/module.mjs'), 'utf8')).toBe(
       'export default "built";\n',
     );
+  }, 30_000);
+});
+
+describe('ModulePreparation.run twice', () => {
+  const OLD = 1_000_000_000;
+
+  it('leaves a file it wrote the same text to with its time', async () => {
+    const root = await tree({
+      'package.json': '{}',
+      ...fakeCli('node_modules/@nuxt/cli', 'own'),
+    });
+    const file = nodePath.join(root, '.nuxt/tsconfig.json');
+    await new ModulePreparation(root, 'src/module.ts').run();
+    await utimes(file, OLD, OLD);
+    await new ModulePreparation(root, 'src/module.ts').run();
+    expect(await modifiedAt(file)).toBe(OLD * 1000);
+  }, 30_000);
+
+  it('gives a file it wrote other text the time of the write', async () => {
+    const root = await tree({
+      'package.json': '{}',
+      ...fakeCli('node_modules/@nuxt/cli', 'own'),
+    });
+    const file = nodePath.join(root, '.nuxt/tsconfig.json');
+    await new ModulePreparation(root, 'src/module.ts').run();
+    await writeFile(file, '{"stale":true}');
+    await utimes(file, OLD, OLD);
+    await new ModulePreparation(root, 'src/module.ts').run();
+    expect(await modifiedAt(file)).toBeGreaterThan(OLD * 1000);
+  }, 30_000);
+
+  it('keeps the times of the other roots it prepares as well', async () => {
+    const root = await tree({
+      'package.json': '{}',
+      'playground/nuxt.config.ts': 'export default {};',
+      ...fakeCli('node_modules/@nuxt/cli', 'own'),
+    });
+    const playground = nodePath.join(root, 'playground');
+    const file = nodePath.join(playground, '.nuxt/tsconfig.json');
+    const prepare = async (): Promise<void> =>
+      new ModulePreparation(root, 'src/module.ts', undefined, [
+        playground,
+      ]).run();
+    await prepare();
+    await utimes(file, OLD, OLD);
+    await prepare();
+    expect(await modifiedAt(file)).toBe(OLD * 1000);
   }, 30_000);
 });
 

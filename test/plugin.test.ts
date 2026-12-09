@@ -16,6 +16,7 @@ import { describe, expect, it } from '@jest/globals';
 
 import { createLogger } from 'vite';
 import { nuxtModule } from '../src/index.js';
+import { prepareModule } from '../src/plugin.js';
 import { BuildOutcome } from '../src/build-outcome.js';
 import { OptionsResolver } from '../src/resolved-options.js';
 import { ViteConfig } from '../src/vite-config.js';
@@ -31,6 +32,7 @@ import type { ConfigEnv, Logger, Plugin, UserConfig } from 'vite';
 
 const collator = new Intl.Collator();
 
+const NO_PLUGIN_PATTERN = /no nuxtModule\(\) plugin/u;
 const PREPARE_TRUE_PATTERN = /prepare: true/u;
 const LATE_WARNING_PATTERN = /late warning/u;
 const HELPER_IMPORT_PATTERN = /["']\.\.\/lib\/helper\.js["']/u;
@@ -117,6 +119,46 @@ describe('nuxtModule', () => {
   it('is also the default export of the package', async () => {
     const entry = await import('../src/index.js');
     expect(entry.default).toBe(nuxtModule);
+  });
+});
+
+describe('prepareModule', () => {
+  it('prepares the module without prepare being set, and builds nothing', async () => {
+    const root = await packageRoot({
+      'src/module.ts': '',
+      'tsconfig.json': '{ "extends": "./.nuxt/tsconfig.json" }',
+      ...fakeNuxtCli,
+    });
+    await prepareModule(nuxtModule(), { root });
+    expect([
+      await pathExists(nodePath.join(root, '.nuxt/tsconfig.json')),
+      await pathExists(nodePath.join(root, 'dist')),
+    ]).toEqual([true, false]);
+  }, 30_000);
+
+  it('prepares the module with the options of the plugin it finds', async () => {
+    const root = await packageRoot({
+      'lib/module.ts': '',
+      'tsconfig.json': '{ "extends": "./.nuxt/tsconfig.json" }',
+      ...fakeNuxtCli,
+    });
+    await prepareModule(nuxtModule({ module: 'lib/module.ts' }), { root });
+    expect(await pathExists(nodePath.join(root, '.nuxt/tsconfig.json'))).toBe(
+      true,
+    );
+  }, 30_000);
+
+  it('fails naming the plugin when the config has none', async () => {
+    await expect(prepareModule([], { root: '/' })).rejects.toThrow(
+      NO_PLUGIN_PATTERN,
+    );
+  });
+
+  it('fails like the build does when the options cannot be honoured', async () => {
+    const root = await packageRoot({ 'src/other.ts': '' });
+    await expect(prepareModule(nuxtModule(), { root })).rejects.toThrow(
+      'no module to build',
+    );
   });
 });
 
