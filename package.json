@@ -92,7 +92,7 @@
   "dependencies": {
     "picomatch": "^4.0.4",
     "rolldown": "^1.2.12",
-    "rolldown-plugin-dts": "^0.30.5"
+    "rolldown-plugin-dts": "^0.30.4"
   },
   "devDependencies": {
     "@arethetypeswrong/cli": "^0.18.5",
