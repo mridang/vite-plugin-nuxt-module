@@ -12,6 +12,8 @@ import type { RolldownPlugin } from 'rolldown';
 
 const TYPE_ERROR_TS2322_PATTERN = /1 type error\(s\)[\s\S]*TS2322/u;
 const DEP_PATTERN = /^dep/u;
+const MODULE_DOC_COMMENT_PATTERN =
+  /^\/\*\*\n \* The helpers of fx\.\n \*\n \* @module\n \*\/\nimport /u;
 const MISSING_NAMESPACE_PATTERN = /TS2503: Cannot find namespace/u;
 const TEMPLATE_LIQUID_STRING_PATTERN =
   /^(?![\s\S]*from ["']\.\/template\.liquid)[\s\S]*: string/u;
@@ -408,6 +410,30 @@ describe('BundledDeclarations.emit re-exports', () => {
       commonjsEntry: entry,
     });
     expect(await output(root, 'dist/index.d.cts')).toContain('as default };');
+  }, 60_000);
+});
+
+describe('BundledDeclarations.emit comments', () => {
+  it("keeps the leading doc comment of an entry that only re-exports a package's exports", async () => {
+    const root = await fixture(
+      {
+        'package.json': JSON.stringify({ name: 'fx', type: 'module' }),
+        'tsconfig.json': FIXTURE_TSCONFIG,
+        'node_modules/dep/package.json': JSON.stringify({
+          name: 'dep',
+          types: './index.d.ts',
+        }),
+        'node_modules/dep/index.d.ts':
+          'export declare const a: number;\nexport interface Event {\n  name: string;\n}\n',
+        'src/index.ts':
+          '/**\n * The helpers of fx.\n *\n * @module\n */\n\nexport { a } from "dep";\nexport type { Event } from "dep";\n',
+      },
+      { link: ['typescript'] },
+    );
+    await emit(root, [DEP_PATTERN]);
+    expect(await output(root, 'dist/index.d.mts')).toMatch(
+      MODULE_DOC_COMMENT_PATTERN,
+    );
   }, 60_000);
 });
 

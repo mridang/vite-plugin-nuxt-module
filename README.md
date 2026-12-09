@@ -70,6 +70,9 @@ They are optional peer dependencies of this package.
   (`#imports`, `@nuxt/*`, `nuxt`, `h3`, `nitropack`, `vue`) and Node's built-ins stay external.
   A package that ends up inlined without being a dependency fails the build
   (`NUXT_IMPLICIT_DEPENDENCY`); list it in `bundle` to inline it on purpose.
+- **Keeps doc comments as module-builder 2 does.** Bundled entries keep JSDoc, legal comments and
+  pure annotations. An entry's declaration keeps the doc comment at the top of its source (a
+  `/** ... @module */` block), also when the entry only re-exports another package.
 - **Fails on any warning.** Rolldown's, Vite's and the plugins' warnings are errors, except the codes
   in `allowWarnings`. Nothing is written after a failed build.
 - **Transpiles the runtime like `mkdist`.** Scripts are compiled with the module's tsconfig (so
