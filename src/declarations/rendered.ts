@@ -133,13 +133,17 @@ export class DeclarationFinisher {
       },
       renderChunk: {
         order: 'post',
-        handler: (code) =>
-          DeclarationFinisher.finish(
-            code,
-            new Set(
-              [...this.#typeOnly].filter((source) => !this.#value.has(source)),
-            ),
-          ),
+        handler: (code, chunk) =>
+          DECLARATION_FILE_PATTERN.test(chunk.fileName)
+            ? DeclarationFinisher.finish(
+                code,
+                new Set(
+                  [...this.#typeOnly].filter(
+                    (source) => !this.#value.has(source),
+                  ),
+                ),
+              )
+            : null,
       },
     };
   }

@@ -14,6 +14,8 @@ const TYPE_ERROR_TS2322_PATTERN = /1 type error\(s\)[\s\S]*TS2322/u;
 const DEP_PATTERN = /^dep/u;
 const MODULE_DOC_COMMENT_PATTERN =
   /^\/\*\*\n \* The helpers of fx\.\n \*\n \* @module\n \*\/\nimport /u;
+const SERVER_IMPORTS_IN_SOURCE_ORDER_PATTERN =
+  /^import \{ handle \} from "dep-handler";\nimport \{ Options \} from "dep-types";\n/u;
 const MISSING_NAMESPACE_PATTERN = /TS2503: Cannot find namespace/u;
 const TEMPLATE_LIQUID_STRING_PATTERN =
   /^(?![\s\S]*from ["']\.\/template\.liquid)[\s\S]*: string/u;
@@ -410,6 +412,53 @@ describe('BundledDeclarations.emit re-exports', () => {
       commonjsEntry: entry,
     });
     expect(await output(root, 'dist/index.d.cts')).toContain('as default };');
+  }, 60_000);
+});
+
+describe('BundledDeclarations.emit import order', () => {
+  const twoEntries = async () => {
+    const root = await fixture(
+      {
+        'package.json': JSON.stringify({ name: 'fx', type: 'module' }),
+        'tsconfig.json': FIXTURE_TSCONFIG,
+        'node_modules/dep-handler/package.json': JSON.stringify({
+          name: 'dep-handler',
+          types: './index.d.ts',
+        }),
+        'node_modules/dep-handler/index.d.ts':
+          'export declare const handle: () => void;\n',
+        'node_modules/dep-types/package.json': JSON.stringify({
+          name: 'dep-types',
+          types: './index.d.ts',
+        }),
+        'node_modules/dep-types/index.d.ts':
+          'export interface Options {\n  name: string;\n}\n',
+        'src/server.ts':
+          'export { handle } from "dep-handler";\nexport type { Options } from "dep-types";\n',
+        'src/index.ts':
+          'export { handle } from "./server";\nexport type { Options } from "dep-types";\n',
+      },
+      { link: ['typescript'] },
+    );
+    const entry = {
+      index: path.join(root, 'src/index.ts'),
+      server: path.join(root, 'src/server.ts'),
+    };
+    await emit(root, [DEP_PATTERN], { entry, sources: Object.values(entry) });
+    return root;
+  };
+
+  it("keeps an entry's type-only import of a package another entry imports first after its other imports", async () => {
+    const root = await twoEntries();
+    expect(await output(root, 'dist/server.d.mts')).toMatch(
+      SERVER_IMPORTS_IN_SOURCE_ORDER_PATTERN,
+    );
+  }, 60_000);
+
+  it('writes the declarations and none of the JavaScript of the build', async () => {
+    const root = await twoEntries();
+    const written = await readdir(path.join(root, 'dist'));
+    expect(new Set(written)).toEqual(new Set(['index.d.mts', 'server.d.mts']));
   }, 60_000);
 });
 

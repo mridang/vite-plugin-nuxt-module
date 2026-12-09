@@ -1,6 +1,7 @@
 import path from 'node:path';
 
 import { PLUGIN_PREFIX } from '../defaults.js';
+import { DECLARATION_RE } from '../source-files.js';
 import type { RolldownPlugin } from 'rolldown';
 
 const QUERY_SUFFIX_PATTERN = /\?.*/su;
@@ -41,7 +42,8 @@ const DECLARATION_SUFFIXES: ReadonlyMap<string, string> = new Map([
  * Asset imports in the declaration bundle. A string-valued one, or a CSS module, resolves to a
  * declaration module of its own, so the published types say what the import's value is instead of
  * importing a file the package does not ship; any other stays an import. The stand-in's source map
- * points at the asset itself, so no declaration map names a file that exists nowhere.
+ * points at the asset itself, so no declaration map names a file that exists nowhere. An asset
+ * that a source module imports stays an import: the bundle writes only the declarations.
  */
 export class AssetDeclarations {
   /**
@@ -70,7 +72,7 @@ export class AssetDeclarations {
           return null;
         }
         const suffix = AssetDeclarations.suffixOf(id);
-        if (!suffix || !importer) {
+        if (!suffix || !importer || !DECLARATION_RE.test(importer)) {
           return { id, external: true };
         }
         return {
