@@ -26,6 +26,7 @@ import {
   output,
 } from './utils/fixture.js';
 import { pathExists } from './utils/fs.js';
+import { referencesModule } from './utils/references-module.js';
 import type { ConfigEnv, Logger, Plugin, UserConfig } from 'vite';
 
 const collator = new Intl.Collator();
@@ -456,6 +457,17 @@ describe('nuxtModule builds', () => {
       false,
     );
   }, 60_000);
+
+  it('builds a module whose tsconfig references the parts, prepared as module-builder 2 prepares it', async () => {
+    const root = await referencesModule();
+    await buildFixture(root, {
+      prepare: true,
+      entry: { server: 'src/server.ts' },
+    });
+    expect(
+      await pathExists(nodePath.join(root, '.nuxt/nuxt.module.d.ts')),
+    ).toBe(true);
+  }, 180_000);
 
   it('writes no declarations with dts: false', async () => {
     const root = await fixture(files);

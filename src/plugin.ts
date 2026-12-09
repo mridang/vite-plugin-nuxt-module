@@ -93,6 +93,14 @@ class NuxtModuleBuild {
             moduleEntry ?? '',
             path.join(outDir, `module${o.extension}`),
             await chain.pendingNuxtRoots(),
+            {
+              entries: o.entry,
+              outDir,
+              runtimeDir: o.runtimeDir,
+              transpiledDirectories: o.transpiledDirectories.map(
+                ({ directory }) => directory,
+              ),
+            },
           ).run();
         }
         await chain.optional(o.dts || o.prepare);
