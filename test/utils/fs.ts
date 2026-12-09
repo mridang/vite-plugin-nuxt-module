@@ -1,4 +1,4 @@
-import { access, copyFile, mkdir, readdir } from 'node:fs/promises';
+import { access, copyFile, mkdir, readdir, stat } from 'node:fs/promises';
 import path from 'node:path';
 
 export const pathExists = async (file: string): Promise<boolean> =>
@@ -26,4 +26,10 @@ export async function copyDirectory(
         : copyFile(from, to));
     }),
   );
+}
+
+/** The modification time of a file, in milliseconds. */
+export async function modifiedAt(file: string): Promise<number> {
+  const stats = await stat(file);
+  return stats.mtimeMs;
 }

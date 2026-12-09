@@ -15,7 +15,7 @@ import { RuntimeExternals } from './runtime-externals.js';
 import { ViteConfig } from './vite-config.js';
 import type { NuxtModuleOptions } from './options.js';
 import type { ResolvedOptions } from './resolved-options.js';
-import type { Plugin } from 'vite';
+import type { Plugin, UserConfig } from 'vite';
 
 /**
  * One Vite build of a Nuxt module: the options it resolves once Vite reads the project's config,
@@ -69,13 +69,57 @@ class NuxtModuleBuild {
   }
 
   /**
+   * Prepares the module, which is all `prepare: true` does before the build: `nuxi prepare` (as
+   * `nuxt-module-build prepare` does) writing the `.nuxt` the module's tsconfig reads.
+   *
+   * @param o - The resolved options.
+   * @param user - The project's Vite config.
+   * @param chain - The module's tsconfig chain.
+   * @returns Nothing once `.nuxt` is written.
+   */
+  private static async prepare(
+    o: ResolvedOptions,
+    user: UserConfig,
+    chain: TsconfigChain,
+  ): Promise<void> {
+    const moduleEntry = new Map(Object.entries(o.entry)).get('module');
+    const outDir = path.resolve(o.root, user.build?.outDir ?? OUT_DIR);
+    await new ModulePreparation(
+      o.root,
+      moduleEntry ?? '',
+      path.join(outDir, `module${o.extension}`),
+      await chain.pendingNuxtRoots(),
+      {
+        entries: o.entry,
+        outDir,
+        runtimeDir: o.runtimeDir,
+        transpiledDirectories: o.transpiledDirectories.map(
+          ({ directory }) => directory,
+        ),
+      },
+    ).run();
+  }
+
+  /**
+   * Prepares the module as `prepare: true` does, whatever that option says, with no build.
+   *
+   * @param user - The project's Vite config.
+   * @returns Nothing once `.nuxt` is written.
+   */
+  public async prepareOnly(user: UserConfig): Promise<void> {
+    const root = path.resolve(user.root ?? process.cwd());
+    const o = await new OptionsResolver(this.options, root, user).resolve();
+    await NuxtModuleBuild.prepare(o, user, new TsconfigChain(root, o.tsconfig));
+  }
+
+  /**
    * The plugin that resolves the options, prepares the module when asked, checks the tsconfig
    * chain and adds the build's Vite config.
    *
    * @param logged - Records Vite's warnings.
    * @returns The plugin.
    */
-  private configPlugin(logged: LoggedWarnings): Plugin {
+  private configPlugin(logged: LoggedWarnings): PreparablePlugin {
     return {
       name: `${PLUGIN_PREFIX}:config`,
       apply: 'build',
@@ -86,28 +130,60 @@ class NuxtModuleBuild {
         this.#resolved = o;
         const chain = new TsconfigChain(root, o.tsconfig);
         if (o.prepare) {
-          const moduleEntry = new Map(Object.entries(o.entry)).get('module');
-          const outDir = path.resolve(root, user.build?.outDir ?? OUT_DIR);
-          await new ModulePreparation(
-            root,
-            moduleEntry ?? '',
-            path.join(outDir, `module${o.extension}`),
-            await chain.pendingNuxtRoots(),
-            {
-              entries: o.entry,
-              outDir,
-              runtimeDir: o.runtimeDir,
-              transpiledDirectories: o.transpiledDirectories.map(
-                ({ directory }) => directory,
-              ),
-            },
-          ).run();
+          await NuxtModuleBuild.prepare(o, user, chain);
         }
         await chain.optional(o.dts || o.prepare);
         return new ViteConfig(o, user).build(logged.logger, this.#outcome);
       },
+      nuxtModulePrepare: async (user: UserConfig): Promise<void> =>
+        this.prepareOnly(user),
     };
   }
+}
+
+/**
+ * The config plugin, which also prepares its module without a build. The prepare is a property of
+ * the plugin, not an entry of a registry in this module, so that it is found whether the Vite
+ * config's `nuxtModule()` is this copy of the package or one bundled into the config.
+ */
+interface PreparablePlugin extends Plugin {
+  /** Prepares the module as `prepare: true` does, whatever that option says. */
+  readonly nuxtModulePrepare: (user: UserConfig) => Promise<void>;
+}
+
+/**
+ * Whether a plugin is the config plugin of `nuxtModule()`.
+ *
+ * @param plugin - The plugin.
+ * @returns Whether it can prepare its module.
+ */
+function isPreparable(plugin: Plugin): plugin is PreparablePlugin {
+  return (
+    'nuxtModulePrepare' in plugin &&
+    typeof plugin.nuxtModulePrepare === 'function'
+  );
+}
+
+/**
+ * Prepares the module the way `prepare: true` does before its build, for the first `nuxtModule()`
+ * among `plugins`, whatever its `prepare` option says. Nothing is built.
+ *
+ * @param plugins - The plugins of the project's Vite config, flattened.
+ * @param user - The project's Vite config.
+ * @returns Nothing once `.nuxt` is written.
+ * @throws {Error} When none of the plugins is `nuxtModule()`.
+ */
+export async function prepareModule(
+  plugins: readonly Plugin[],
+  user: UserConfig,
+): Promise<void> {
+  const found = plugins.find(isPreparable);
+  if (!found) {
+    throw new Error(
+      'nuxtModule: the Vite config has no nuxtModule() plugin to prepare',
+    );
+  }
+  await found.nuxtModulePrepare(user);
 }
 
 /**

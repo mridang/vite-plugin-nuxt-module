@@ -56,7 +56,7 @@ each is needed only for the feature that uses it:
 
 | Tool                        | Needed for                                                                                                        |
 | --------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| `nuxt` (its `@nuxt/cli`)    | `prepare: true`                                                                                                   |
+| `nuxt` (its `@nuxt/cli`)    | `prepare: true` and `nuxt-module-prepare`                                                                         |
 | `@nuxt/kit`, `@nuxt/schema` | Typing `defineNuxtModule()`; the module imports `@nuxt/kit` itself                                                |
 | `vue-tsc`                   | Declarations for `.vue` files in the runtime                                                                      |
 | `vue-sfc-transformer`       | `.vue` files in the runtime: strips their TypeScript. Falls back to the copy `@nuxt/module-builder` brings.       |
@@ -126,6 +126,30 @@ pick one of two layouts:
 --stub` writes). A repository whose `.nuxtrc` lists the module by its own name therefore prepares
   before its first build.
 
+#### Preparing without a build: `nuxt-module-prepare`
+
+The package has a command that does what `prepare: true` does before the build, and nothing else.
+It writes `.nuxt`, builds nothing, writes no `dist` and, in the version 2 layout, stubs nothing. Use
+it as the `dev:prepare` script of the module, so that lint, typecheck and test can read `.nuxt`
+without a build that rewrites it in parallel:
+
+```json
+{ "scripts": { "dev:prepare": "nuxt-module-prepare" } }
+```
+
+The command reads the project's Vite config the way `vite build` does, finds its `nuxtModule()`
+plugin and prepares with that plugin's options (root, tsconfig, entries, layout of version 1 or 2).
+It prepares whether or not the plugin sets `prepare`, so `prepare: true` and the command write the
+same files. `nuxt-module-prepare [root] [--config <file>]` takes the module's directory (default:
+the current directory) and a Vite config file. It exits with a non-zero code and a message when
+there is no Vite config, no `nuxtModule()` plugin in it, or the prepare fails.
+
+You can run the command again at any time. A file that the prepare writes with the text it already
+had keeps its modification time, whether the prepare ran through the command or through
+`prepare: true`. One file always changes: Nuxt puts a new random build id into
+`.nuxt/tsconfig.node.json` on every run. For that reason, run the command before the tasks that
+read `.nuxt`, not beside them.
+
 A tsconfig that extends another directory's `.nuxt` (a playground, say) gets that directory prepared too, without the module, because the module's own prepare writes only its root's. `@nuxt/schema`, where `defineNuxtModule()`'s type comes from,
 is mapped for the declaration step through the module's `@nuxt/kit`, as Nuxt's generated tsconfig does.
 
@@ -157,7 +181,7 @@ named constant, exported from the package.
 | `dts`            | `{}`                                      | `false` writes no declarations. `{ compatible: true }` also writes each entry's `.d.mts` as `.d.ts`, for `node10` resolution: what unbuild's `declaration: true` (or `"compatible"`) in a `build.config.ts` asks module-builder for, whose own default writes only `.d.mts`. `{ eager: true }` resolves every declaration up front (rolldown-plugin-dts `eager`), for declarations that reach types through module augmentation or re-exported namespaces.                                                                                                                                                                                                                                                                                                                                |
 | `commonjs`       | off (`NUXT_COMMONJS`)                     | Also write each bundled entry as CommonJS: `<name>.cjs` and `<name>.d.cts`. When the package's `exports` gives some entries a `require` target, only those entries get a CommonJS copy; when it gives none, every entry does. No other CommonJS files are written. It exports as module-builder's does: a module with only a default export is `module.exports`, and one that mixes default and named exports has all of them on `exports` (its `MIXED_EXPORTS` warning is tolerated). The `.d.cts` declares the default export as `export =` when it is the entry's only value export, as its `module.exports`; any types the entry also exports sit on a namespace merged with it. Next to other value exports it keeps `export default`, as the CommonJS build sets `exports.default`. |
 | `moduleMeta`     | none                                      | Fields merged into `module.json`, after what `getMeta()` returns.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| `prepare`        | `false`                                   | Run `nuxi prepare` first, as `nuxt-module-build prepare` 2 does when the root `tsconfig.json` has `references`, else as version 1 does, with a stub standing in for the built module (see [The module's tsconfig](#the-modules-tsconfig)).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `prepare`        | `false`                                   | Run `nuxi prepare` first (the `nuxt-module-prepare` command does just that, with no build), as `nuxt-module-build prepare` 2 does when the root `tsconfig.json` has `references`, else as version 1 does, with a stub standing in for the built module (see [The module's tsconfig](#the-modules-tsconfig)).                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `allowWarnings`  | `[]`                                      | Warning codes to tolerate (for example `NUXT_IMPLICIT_DEPENDENCY`, exported as `IMPLICIT_DEPENDENCY`). `commonjs` adds `MIXED_EXPORTS`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `typeCheck`      | `strict` (`NUXT_TYPE_CHECK`)              | How the module is type-checked: `strict` fails the build on a type error, `warn` reports it and builds on, `off` skips the checks. See [Type checking](#type-checking).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 
@@ -280,7 +304,7 @@ The conformance suite builds color-mode this way. A step that should run before 
 - A declaration's import of a directory is written with its index (`import("../index.js")` for
   `import("..")`), since the plugin writes explicit extensions. Relative imports of `.vue` files and
   of source files outside the runtime are spelt as module-builder spells them (`X.vue.js`, `types.js`).
-- There is no `prepare` or `--stub` command: `prepare: true` prepares the module before the build, and stubs it while it prepares when the module uses the version 1 layout. There is no
+- There is no `--stub` command. `nuxt-module-prepare` is the `prepare` command: it writes the `.nuxt` that `prepare: true` writes before the build, and stubs the module while it prepares only when the module uses the version 1 layout. There is no
   `build.config.ts`; the extra `mkdist` entries module-builder builds (content's `src/features/`) are the `transpileDirs` option.
   `vite build --watch` rebuilds everything on a change.
 
@@ -333,6 +357,7 @@ Every concern is a class in a file of its own under `src/`, named after it.
 | `src/build-outcome.ts`, `src/warning-policy.ts`, `src/logged-warnings.ts`, `src/after-build.ts`                         | The warnings-as-errors policy and the steps that run after the bundle                         |
 | `src/tsconfig.ts`, `src/nuxt-tsconfig.ts`                                                                               | The tsconfig, its chain, and the message when `.nuxt/tsconfig.json` is missing                |
 | `src/prepare.ts`, `src/prepare-script.ts`, `src/module-stub.ts`                                                         | `nuxi prepare` in a child process, and the stub of version 1                                  |
+| `src/cli.ts`, `src/prepare-command.ts`, `src/unchanged-files.ts`                                                        | `nuxt-module-prepare`, and the modification times a repeated prepare keeps                    |
 | `src/root-tsconfig.ts`, `src/tsconfig-projects.ts`, `src/prepared-types.ts`                                             | The layout of version 2, and the tsconfigs its prepare writes                                 |
 | `src/self-paths.ts`, `src/source-types.ts`, `src/ambient-declarations.ts`                                               | The paths, types and ambient declarations the version 2 prepare adds to `.nuxt`               |
 | `src/module-declarations.ts`, `src/restored-imports.ts`                                                                 | The `.nuxt/module-builder` declarations                                                       |

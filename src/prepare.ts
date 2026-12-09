@@ -19,6 +19,7 @@ import { RootTsconfig } from './root-tsconfig.js';
 import { SelfPaths } from './self-paths.js';
 import { SourceTypes } from './source-types.js';
 import { TsconfigProjects } from './tsconfig-projects.js';
+import { UnchangedFiles } from './unchanged-files.js';
 import type { TS } from './tsconfig.js';
 
 /** The Nuxt packages `nuxi` comes with, in the order they are looked for. */
@@ -93,12 +94,33 @@ export class ModulePreparation {
   ) {}
 
   /**
-   * Prepares the module.
+   * Prepares the module. A file of `.nuxt` that is written again with the text it had keeps its
+   * modification time, so preparing twice leaves the second run's files as they were.
    *
    * @returns Nothing once `nuxi prepare` succeeded.
    * @throws {Error} When Nuxt is not installed or the prepare fails, with its output.
    */
   public async run(): Promise<void> {
+    const unchanged = await UnchangedFiles.capture(
+      [this.root, ...this.nuxtRoots].map((directory) =>
+        path.join(directory, '.nuxt'),
+      ),
+    );
+    try {
+      await this.prepare();
+    } finally {
+      await unchanged.restore();
+    }
+  }
+
+  /**
+   * Prepares the module, which {@link ModulePreparation.run} wraps so that files written the
+   * same keep their times.
+   *
+   * @returns Nothing once `nuxi prepare` succeeded.
+   * @throws {Error} When Nuxt is not installed or the prepare fails, with its output.
+   */
+  private async prepare(): Promise<void> {
     const cli = await this.cli();
     if (!cli) {
       throw new Error(
